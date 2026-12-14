@@ -1,0 +1,70 @@
+# SAVEPOINT progress
+
+## Milestone 1 — Complete
+
+Run `npm ci` and `npm run dev` from this folder. The game opens directly on Peaceful Island. Use the toolbelt or keys 1–7, then click or tap a plot. Save A, use the two guided actions for B and C, or make your own edits. Open Storage X-Ray with the HUD button or X. Escape closes it.
+
+- Phaser, TypeScript and Vite power a full-viewport pixel-art world with an editable 8×8 grid, animated water and ambient effects, and reduced-motion support. The art combines original terrain and gameplay sprites with Kenney Tiny Town CC0 props. See [asset credits](public/art/CREDITS.txt). Game Studio was unavailable in the plugin search.
+- Save World sends identical 1,024-byte serialized worlds to both vaults. Copy Vault stores complete copies. Smart Vault hashes 16-byte blocks with SHA-256 and stores new payloads plus an ordered manifest. Each vault independently checks capacity before committing.
+- Observed Peaceful run at 160 blocks per vault. Copy Vault used 64, then 128, then rejected C with 32 free and 64 required. Smart Vault used 64, 68 and 72 and retained A, B and C. Each guided edit changed four encoded blocks.
+- Storage X-Ray overlays the same camera and island. It shows the working copy or a selected save attempt, block states, SHA-256 prefixes, Smart Vault references, capacity and retained recovery points. The drawer collapses to expose the full grid.
+
+## Verification
+
+- `npm test` passed all 10 unit tests covering binary round trips, Peaceful totals, atomic rejection, deduplication, deletion, restoration, tampering, and save concurrency.
+- `npm run build` passed. Vite emitted its large-chunk warning for the Phaser-containing bundle (approximately 1.25 MB minified, 349 kB gzip). The build uses relative asset URLs.
+- `npm run test:browser` passed all 3 Microsoft Edge checks against the production preview. Covered the Peaceful A/B/C sequence and X-Ray at 1280×720, manual editing and reversion at 1440×900, and editing and inspection by touch at 390×844.
+- [Gameplay capture](screenshots/01-gameplay-1280x720.png) was compared with the [primary reference](visual-references/01-gameplay-screen.png). The final framing fills most of the viewport with the cottage and blossom tree at left, a visible waterfall and crossing in the center, the campsite at right, and a compact bottom toolbelt.
+- [Storage X-Ray capture](screenshots/02-storage-xray-1280x720.png) shows the same island after save C with a changed cell selected, plus each vault’s measured outcome.
+
+## Milestone 1 placement and X-Ray refinement
+
+- The placement outline follows the full 47 × 21 world-pixel hit area. Valid plots show a green check and a translucent preview at the same position, scale, and variant used after placement. Blocked plots show a red cross. Touch still commits on release.
+- X-Ray uses the same plot bounds. Click or tap a cell to inspect it, or choose it from the dropdown. Hover uses a pale outline and selection stays amber. The lighter grid leaves the island visible. Collapse the drawer to reach blocks beneath it on desktop.
+- Verified all 64 spatial cells map to 16-byte records in row-major order. The cell at zero-based column `x`, row `y` has index `y * 8 + x`. Its coordinate ID occupies the first two bytes of the block, which starts at `index * 16`. The inspector displays the zero-based byte range.
+- `npm test` passed all 11 tests. `npm run build` passed with Vite's existing large-chunk warning. `npm run test:browser` passed all three Edge checks at 1280×720, 1440×900 and 390×844. The checks cover both sides of a cell boundary, inspector and dropdown synchronization, blocked water placement, valid editing and touch selection of the last block.
+- 1280×720 captures inspected in Edge. Placement [before](screenshots/placement-refinement/before-placement-1280x720.png), [after](screenshots/placement-refinement/after-placement-1280x720.png), and [blocked water cell](screenshots/placement-refinement/after-invalid-1280x720.png). X-Ray [before](screenshots/placement-refinement/before-xray-1280x720.png) and [after](screenshots/placement-refinement/after-xray-1280x720.png).
+
+## Milestone 2 — Recovery and Chaos
+
+- The unchanged island layout opens directly into play. Pause contains the instructions, scenario and capacity settings, optional synthesized sounds, and reduced-motion control. Confirming a reset clears both vaults and restores the original layout. The same 8×8 island supports Peaceful and Island of Chaos at 128, 160, 192, or unlimited blocks per vault.
+- Storage X-Ray lets players select and delete each vault's memories independently. The vault bands show full-copy payloads or shared and singly referenced Smart Vault blocks. Reclamation is measured after reference collection. Retry verifies that the working payload matches the failed memory's SHA-256 and writes only to the chosen vault.
+- The storm changes the working records and leaves damaged props and scorch marks. The original procedural weather and recovery effects use the existing pixel camera. Restoration reads from the selected vault, checks SHA-256, decodes the verified payload, then replaces and animates the island. A failed integrity check leaves the working world in place.
+- The logbook reports actual recovery coverage, the last verified recovery, and payload savings for matching retained snapshot IDs and digests. It also shows an optional model of retaining all three requested memories without capacity limits.
+- In the Peaceful browser run, deleting A reclaimed 64 blocks from Copy Vault and 4 from Smart Vault. After retrying C, matching B and C used 128 versus 68 blocks. Both vaults retained all three Chaos memories at capacity 192, using 192 versus 144 blocks.
+
+## Milestone 2 verification
+
+- `npm test` passed all 14 unit tests, including deterministic Chaos seasons, matched-history accounting, exact-byte retry, preservation of backup digests through the storm, tamper detection, and reference-aware deletion.
+- `npm run build` passed. The Phaser-containing bundle is approximately 1.27 MB minified and 355 kB gzip. Vite still emits its large-chunk warning.
+- `npm run test:browser` passed all 5 Edge tests. The suite covers the 1280×720 projector view, 1440×900 desktop gameplay, and 390×844 portrait touch. It checks deletion cancellation and reclamation, a successful retry, a simulated damaged input failing SHA-256 without replacing the island, successful restore from either vault, confirmed reset, and actual matched comparison.
+- Inspected the desktop and portrait screenshots after the final run. Tightened the portrait HUD so the scenario name and Save label fit on one row of controls, and kept the vault drawer scrollable below the island.
+
+## Milestone 2 browser captures
+
+- Desktop at 1440×900. [Peaceful gameplay](screenshots/milestone-2/01-peaceful-1440x900.png), [rejected save in X-Ray](screenshots/milestone-2/02-xray-rejected-1440x900.png), [storm and damage](screenshots/milestone-2/03-storm-1440x900.png), [verified recovery animation](screenshots/milestone-2/04-recovery-1440x900.png), and [matched results](screenshots/milestone-2/05-matched-results-1440x900.png).
+- Portrait touch at 390×844. [Chaos vaults](screenshots/milestone-2/06-chaos-xray-390x844.png), [verified recovery](screenshots/milestone-2/07-chaos-recovery-390x844.png), and [Chaos results](screenshots/milestone-2/08-chaos-results-390x844.png).
+
+## Milestone 3 — Release candidate
+
+- Reviewed the asset audit, the Creative Pack guide and all eight supplied images. The concepts informed the amber and teal memory effects, snapshot cards and X-Ray presentation. The original island and camera remain the gameplay view.
+- A versioned IndexedDB session preserves the working 1,024-byte island, scenario and storm progress, settings, attempt history and both vaults. Loading validates records, working and stored digests, manifests, capacity and reference topology. Smart Vault persists each physical block once and rebuilds references on load. Invalid sessions stay protected until a confirmed reset. A revision check prevents a stale tab from replacing a newer commit.
+- Storage X-Ray includes a scrollable timeline with verified previews and separate retained, rejected and deleted states for each vault. The historical and live reference views share the existing inspection controls and cell geometry. The memory ledger and grouped crystal flights use each vault's real save receipt.
+- The synthesized audio has a shared mute and separate ambience and effects gain paths, with a blocked-save cue and an opt-in unlock. The ambience path accepts a locally licensed loop when one is supplied. The release candidate ships with synthesized sound only.
+
+### Browser captures
+
+- Desktop at 1280×720. [Live X-Ray and verified timeline](screenshots/milestone-3/01-timeline-live-1280x720.png), [restored island after reload](screenshots/milestone-3/02-restored-after-reload-1280x720.png), and [grouped Memory Flow](screenshots/milestone-3/04-memory-flow-1280x720.png).
+- Portrait touch at 390×844. [Island of Chaos timeline](screenshots/milestone-3/03-timeline-touch-390x844.png).
+
+### Verification
+
+- `npm test` passed all 17 unit tests. The original storage tests still pass, and the new cases cover version validation, archive round trips, byte corruption and orphaned blocks.
+- `npm run build` passed. Vite emitted its existing bundle-size warning. The main JS bundle is approximately 1.28 MB minified and 360 kB gzip.
+- `npm run test:browser` passed all 8 Edge checks at desktop and portrait touch sizes. Checks include same-origin reloads, corrupt-session protection and confirmed reset, rejection and retry, verified storm recovery, and saving when served under a nested static URL.
+- Inspected the final desktop and portrait captures. Verified the ZIP has `index.html` at its root and all 13 files match `dist/` byte for byte.
+
+## Release and limitations
+
+- Local storage belongs to the browser origin. Clearing site data removes the session, and a different origin opens its own session. Wait for the Pause menu's local save confirmation before closing a tab following an edit. Browser storage restrictions can leave a session temporary.
+- [Static hosting ZIP](release/SAVEPOINT-v0.1.0-web.zip) and [local setup and hosting instructions](README.md). The optional character and physical vault props remain a separate visual expansion. Publication and testing the final hosted embed are pending.

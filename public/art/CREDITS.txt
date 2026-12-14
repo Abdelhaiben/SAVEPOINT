@@ -1,0 +1,19 @@
+SAVEPOINT asset credits
+
+Kenney — Tiny Town 1.1 (16 × 16), CC0 1.0.
+https://kenney.nl/assets/tiny-town
+The packed tilemap supplies small props, including mushrooms, barrels and signs.
+The original terms are in kenney-license.txt.
+
+SAVEPOINT terrain, shorelines, large sprites, effects, UI icons and favicon
+are original project artwork. The reference images are not loaded by the game.
+The seasonal ground accents, rain, lightning, damage marks and recovery
+tiles are original procedural assets in src/weather.ts. They use the existing
+Phaser pixel camera and introduce no third-party imagery. The optional sound
+effects are synthesized locally from simple tones.
+Milestone 3 snapshot previews and Memory Flow are rendered from local game art
+and actual vault events. SAVEPOINT Creative Pack v1 was used as a visual reference.
+
+Pixelify Sans — Pixelify Sans Project Authors, SIL Open Font License 1.1.
+https://github.com/eifetx/Pixelify-Sans
+Bundled locally through Fontsource; see pixelify-sans-license.txt.
