@@ -85,3 +85,18 @@ Keeper movement is keyboard-only. Touch editing and inspection remain available.
 - `npm test` passed 20 tests. `npm run build` passed with Vite's existing large-chunk warning. `npm run test:browser` passed all 10 Edge checks, including movement, exact serialized bytes, collision, real vault meters, rejection, reclamation, mobile X-Ray selection and visual day changes without a save.
 - Inspected [1280×720 gameplay](screenshots/milestone-4a/gameplay-1280x720.png) and [X-Ray](screenshots/milestone-4a/xray-1280x720.png), [1440×900 Memory Flow](screenshots/milestone-4a/gameplay-observatory-1440x900.png), and [390×844 touch X-Ray](screenshots/milestone-4a/xray-touch-390x844.png).
 - The milestone 3 baseline is checkpoint `7aa4051`. The original screenshot versions are in that checkpoint. The browser suite also refreshed earlier working-copy captures, which are outside the 4A checkpoint.
+
+## Island visual pass
+
+- Used the supplied illustration for composition, color, and framing. Redrew the coast, waterfall details, flower banks, paths, vault masonry, banners, and crystal accents as original scene art. The HUD uses a crystal title badge, floral trim and a compact dark Observatory.
+- Repositioned the twin vaults along the east bank and aligned the decorative paths and Keeper collision footprints. The island shoreline, editable grid, serialized records, and vault calculations use the existing mechanics.
+- All 20 unit tests and 10 Edge checks passed. The production build passed with the existing Vite chunk-size warning. Inspected the new [1280×720 gameplay](screenshots/visual-pass/island-1280x720.png), [1440×900 Observatory](screenshots/visual-pass/observatory-1440x900.png), and [390×844 X-Ray](screenshots/visual-pass/xray-390x844.png) captures.
+
+## Milestone 4B.1 — Storage Adventure
+
+- The Adventure menu starts Adventure or Sandbox with Full Backup, Incremental Snapshot, or Comparison. A confirmed reset is required to switch runs. The current island remains the opening view. Version 1 sessions load as Comparison Adventure and are written as version 2 on the next change.
+- The active strategy determines which vault receives bytes and which memories can be recovered. Scenario edits, storms and the binary payload are the same across strategies. The Observatory shows actual pressure and unprotected changes relative to each vault’s latest retained memory.
+- Comparison shows both receipts, capacity history and matched recovery coverage. X-Ray compares actual A/B/C block hashes and separates save-time reuse from live references. Recovery compares the restored hashes against those recorded before the storm.
+- The opt-in Comparison demo starts paused, supports play, pause, step, speed and stop, and ends after attempt C for a player decision. The ordinary day controls remain independent.
+- `npm test` passed 23 tests. `npm run build` passed with the existing Vite large-bundle warning. `npm run test:browser` passed all 13 Edge tests. The suite checked Full Backup restoring B with four uncovered plots, Peaceful Comparison at 128 Copy and 72 Smart, and Incremental Sandbox persisting across reload and allowing an early storm.
+- Captures include [strategy selection](screenshots/milestone-4b/journey-1280.png), [portrait selection](screenshots/milestone-4b/journey-390.png), [Comparison at C](screenshots/milestone-4b/comparison-390.png), [X-Ray changes](screenshots/milestone-4b/xray-390.png), [storm](screenshots/milestone-4b/storm-1280.png), and [restored island](screenshots/milestone-4b/restored-1280.png).

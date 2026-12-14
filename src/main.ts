@@ -1,14 +1,14 @@
 import Phaser from 'phaser'
 import '@fontsource/pixelify-sans/700.css'
 import './style.css'
-import { icon, sprite } from './art'
+import { hudVine, icon, sprite } from './art'
 import { Island, type CellState } from './island'
-import { IslandStorage, prepareWorld, type Attempt, type VaultKind } from './storage'
+import { IslandStorage, prepareWorld, strategyNames, type Attempt, type VaultKind, type Strategy, type Experience } from './storage'
 import { resultsMarkup, vaultCard, vaultNames, type Recovery } from './vault-ui'
-import { SessionStore, validateSession, type Session } from './persistence'
+import { SessionStore, validateSession, type Session, type CapacityEvent } from './persistence'
 import { SnapshotTimeline } from './timeline'
 import { IslandAudio } from './audio'
-import { landmarks } from './landmarks'
+import { landmarks, vaultArt } from './landmarks'
 import {
   BLOCK_BYTES, DEFAULT_CAPACITY, Ground, Item, SIDE, TILE_COUNT, capacities,
   decodeWorld, editTile, encodeWorld, guidedChange, peacefulIsland, scenarioNames, stormDamage,
@@ -25,7 +25,8 @@ const tools: { name: Tool; label: string; item?: Item }[] = [
   {name:'flowers',label:'Flowers',item:Item.Flowers}, {name:'path',label:'Path',item:Item.Path},
   {name:'erase',label:'Erase'},
 ]
-const icons = Object.fromEntries(['select','erase','save','sun','xray','pause'].map(key=>[key,icon(key)]))
+const icons = Object.fromEntries(['select','erase','save','sun','xray','pause','gem'].map(key=>[key,icon(key)]))
+get('app').style.setProperty('--hud-vine','url('+hudVine()+')')
 const picture = (url: string) => '<img alt="" draggable="false" src="' + url + '">'
 const artIcon = (item: Item) => {
   const from = sprite(item,0)
@@ -42,7 +43,7 @@ const artIcon = (item: Item) => {
 }
 get('hud').innerHTML = `
   <header class="hud-top">
-    <div class="brand wood">${picture(icons.save)}<h1>SAVEPOINT</h1></div>
+    <div class="brand wood">${picture(icons.gem)}<h1>SAVEPOINT</h1></div>
     <div class="hud-actions">
       <div class="day parchment">${picture(icons.sun)}<div><b id="day">Day 01</b><span id="scenario-name">Peaceful Island</span></div></div>
       <button class="wood utility" id="xray" type="button" aria-pressed="false" aria-controls="drawer">
@@ -61,12 +62,12 @@ get('hud').innerHTML = `
   </div>
   <section class="observatory parchment" id="observatory" aria-label="Storage Observatory">
     <div class="observatory-title"><h2>Storage Observatory</h2>
-      <button type="button" id="open-flow" aria-controls="shrine-flow" aria-expanded="false">Memory Flow</button></div>
-    <div id="observatory-meters"></div>
-    <div id="shrine-flow" hidden></div>
+      <button type="button" id="open-comparison">Compare</button><button type="button" id="open-flow" aria-controls="shrine-flow" aria-expanded="false">Memory Flow</button><button type="button" id="collapse-observatory" aria-controls="observatory-body" aria-expanded="true" aria-label="Collapse Observatory">−</button></div>
+    <div id="observatory-body"><div id="strategy-label"></div><div id="observatory-meters"></div>
+    <div id="shrine-flow" hidden></div></div>
   </section>
   <section class="objective parchment" id="objective" aria-label="Current objective">
-    <p id="goal"></p><div class="objective-actions"><button id="guide" type="button"></button>
+    <p id="goal"></p><div class="objective-actions"><button id="adventure-menu" type="button">Adventure menu</button><button id="guide" type="button"></button>
       <button id="storm" type="button" hidden>Call the storm</button>
       <button id="find-recovery" type="button" hidden>Find a recovery point</button>
       <button id="show-results" type="button" hidden>Read results</button></div>
@@ -100,6 +101,7 @@ get('hud').innerHTML = `
     <div class="timeline-line">
       <label for="block-view">Show blocks</label><select id="block-view">
         <option value="history">At time of save</option><option value="live">Live Smart Vault</option>
+        <option value="changes">Changed plots</option>
       </select>
     </div>
     <div class="legend" id="history-key" aria-label="Block key">
@@ -109,6 +111,7 @@ get('hud').innerHTML = `
       <span class="reused">≡ Shared</span><span class="single">• Single reference</span><span class="unavailable">× Absent</span>
     </div>
     <p class="explain" id="comparison"></p>
+    <label id="compare-baseline-row" hidden>Compare with <select id="compare-baseline" aria-label="Compare with"></select></label>
     <div class="inspection">
       <label for="cell">Inspect block</label>
       <select id="cell"><option value="">Choose a cell</option>${Array.from({length:TILE_COUNT},(_,i)=>
@@ -124,9 +127,34 @@ get('hud').innerHTML = `
     <details id="physical"><summary>Smart Vault blocks</summary>
       <div class="physical-key"><span>Solid · 1 reference</span><span>Striped · shared</span></div>
       <div id="physical-blocks"></div></details>
-    <p class="footnote">One block = ${BLOCK_BYTES} payload bytes. Capacity excludes metadata and the working island. Ocean and scenery between plots are decorative.</p>
+    <p class="footnote">One block = ${BLOCK_BYTES} payload bytes. Capacity excludes metadata and the working island. Smart Vault is an educational content-addressed storage model.</p>
     </div>
   </aside>
+  <div id="demo-tray" class="parchment" hidden aria-label="Classroom demo">
+    <b id="demo-state" aria-live="polite"></b><div>
+    <button type="button" id="demo-pause">Pause demo</button><button type="button" id="demo-step">Step</button>
+    <select id="demo-speed" aria-label="Demo speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+    <button type="button" id="demo-stop">Stop demo</button></div>
+  </div>
+  <dialog class="game-dialog parchment journey" id="journey-dialog" aria-labelledby="journey-title">
+    <h2 id="journey-title">The Storage Adventure</h2>
+    <p id="journey-current"></p>
+    <fieldset class="strategy-grid"><legend>Choose your backup strategy</legend>
+      ${(['copy','smart','comparison'] as const).map(kind=>`<label class="${kind}">
+        <input type="radio" name="journey-strategy" value="${kind}">${picture(kind==='comparison'?icons.gem:vaultArt(kind==='smart').toDataURL())}
+        <b>${strategyNames[kind]}</b><small>${kind==='copy'?'Store the entire island at every save.':kind==='smart'?'Store a baseline first. Reuse identical blocks afterward.':'Send identical island data to both vaults.'}</small></label>`).join('')}
+    </fieldset>
+    <div class="journey-options">
+      <label>Island <select id="journey-island"><option value="peaceful">Peaceful Island</option><option value="chaos">Island of Chaos</option></select></label>
+      <label>Capacity <select id="journey-capacity">${capacities.map(capacity=>'<option value="'+capacity+'">'+(capacity===Infinity?'Unlimited':capacity+' blocks')+'</option>').join('')}</select></label>
+    </div>
+    <div class="dialog-actions">
+      <button class="wood" id="begin-adventure" type="button">Adventure</button><button class="plain-action" id="begin-sandbox" type="button">Sandbox</button>
+      <button class="plain-action" id="journey-continue" type="button">Continue</button><button class="plain-action" id="journey-settings" type="button">Settings</button>
+      <button class="plain-action" id="run-demo" type="button">Run guided demo</button>
+    </div>
+    <p class="journey-note">The optional Comparison demo attempts three scheduled saves, then pauses for your recovery decision.</p>
+  </dialog>
   <dialog class="game-dialog parchment" id="menu-dialog" aria-labelledby="menu-title">
     <h2 id="menu-title">SAVEPOINT</h2>
     <p id="paused-scenario"></p>
@@ -168,6 +196,10 @@ let world = peacefulIsland()
 let visualDay=0
 let storage = new IslandStorage(DEFAULT_CAPACITY)
 let scenario: Scenario = 'peaceful'
+let experience: Experience='adventure'
+let preStorm: readonly string[]|undefined
+let capacityHistory: CapacityEvent[]=[]
+const demo={active:false,paused:true,running:false,index:0,timer:0,generation:0}
 let reclaimed: Partial<Record<VaultKind,number>> = {}
 let stormCalled = false
 let damaged = false
@@ -223,6 +255,7 @@ function usePlot(id: number) {
     inspectCell(id)
     return
   }
+  if (demo.active) return
   if (tool==='select') {
     const tile=world[id]
     const label=Item[tile.item]
@@ -247,7 +280,7 @@ function changedWorld() {
   workingDigest=''
   hashError=false
   revision++
-  if (xray) void loadWorkingHashes()
+  void loadWorkingHashes()
 }
 
 async function loadWorkingHashes() {
@@ -262,7 +295,9 @@ async function loadWorkingHashes() {
   } catch {
     if (version!==revision) return
     hashError=true
+    stopDemo('Demo stopped. The island could not be verified.')
   }
+  paintObservatory()
   if (xray) updateXray()
 }
 
@@ -275,14 +310,18 @@ function updateObjective() {
   const goal=get('goal')
   const guide=get<HTMLButtonElement>('guide')
   const storm=get<HTMLButtonElement>('storm')
-  guide.hidden=freeBuild||count===0||count>=3||appliedRound===count
-  guide.disabled=busy
-  storm.hidden=stormCalled||count<3
-  storm.disabled=busy||(!storage.copy.points.length&&!storage.smart.points.length)
+  const sandbox=experience==='sandbox'||freeBuild
+  guide.hidden=sandbox||count===0||count>=3||appliedRound===count
+  guide.disabled=busy||demo.active
+  storm.hidden=sandbox?damaged:stormCalled||count<3
+  storm.disabled=busy||demo.active
   get('find-recovery').hidden=!damaged
   get('show-results').hidden=!(stormCalled&&recovery)
-  if (damaged) goal.textContent='The storm damaged the island. Restore a memory from either vault.'
+  if (damaged) goal.textContent=storage.activeKinds.some(kind=>latestRetained(kind))
+    ? 'The storm damaged the island. Restore a memory from an active vault.'
+    : 'The storm damaged the island. No retained memory can restore it.'
   else if (freeBuild) goal.textContent='Free build · shape the island at your own pace.'
+  else if (experience==='sandbox') goal.textContent='Sandbox · build, save, or call the storm whenever you’re ready.'
   else if (stormCalled&&recovery) goal.textContent='Island restored · SHA-256 verified.'
   else if (!count) goal.textContent='Save the island’s first memory.'
   else if (count===1) {
@@ -292,15 +331,16 @@ function updateObjective() {
     goal.textContent=appliedRound===2?'Your changes are ready. Save C.':'Change the island again, then save C.'
     guide.textContent=scenario==='peaceful'?'Prepare the festival':'Bring in spring'
   } else {
-    const pending=attempts.some(entry => !entry.copy.accepted || !entry.smart.accepted)
+    const pending=storage.activeKinds.some(kind=>!attempts.at(-1)?.[kind].accepted)
     goal.textContent=pending?'A vault ran out of room. Visit X-Ray to free space, or call the storm.'
       :'Your memories are ready. Call the storm when you’re ready to recover.'
   }
 }
 
-get('guide').addEventListener('click',()=>{
+get('guide').addEventListener('click',()=>guideRound())
+function guideRound(fromDemo=false) {
   const round=attempts.length
-  if (busy || (round!==1&&round!==2) || appliedRound===round) return
+  if (busy || (demo.active&&!fromDemo) || (round!==1&&round!==2) || appliedRound===round) return
   const previous=world
   world=guidedChange(world,scenario,round)
   appliedRound=round
@@ -312,20 +352,21 @@ get('guide').addEventListener('click',()=>{
     const {x,y}=island.tileScreenPosition(tile.id)
     sparkle(x,y)
   }
-})
+}
 
 function attemptName(index: number) {
   return index<26 ? String.fromCharCode(65+index) : String(index+1)
 }
 
 get('save').addEventListener('click',()=>void save())
-async function save() {
-  if (busy) return
+async function save(fromDemo=false) {
+  if (busy || (demo.active&&!fromDemo)) return false
   setBusy(true)
   const id=attemptName(attempts.length)
   try {
     const event=await storage.save(id,encodeWorld(world))
     attempts.push(event)
+    rememberCapacity('save',id)
     queueSessionWrite()
     workingHashes=event.smart.hashes
     workingDigest=event.digest
@@ -334,13 +375,20 @@ async function save() {
     selectedVersion=id
     updateXray()
     const accepted=[event.copy,event.smart].filter(result=>result.accepted).length
-    notify(accepted===2?'Memory '+id+' saved to both vaults.'
+    if (storage.strategy!=='comparison') {
+      const kind=storage.strategy
+      const receipt=event[kind]
+      notify(receipt.accepted?'Memory '+id+' saved to '+vaultNames[kind]+'.':
+        'Memory '+id+' rejected by '+vaultNames[kind]+' · '+receipt.needed+' needed, '+receipt.freeBefore+' free.')
+    } else notify(accepted===2?'Memory '+id+' saved to both vaults.'
       : accepted===1?'Memory '+id+' saved to '+(event.smart.accepted?'Smart Vault. Copy Vault is full.':'Copy Vault. Smart Vault is full.')
         :'Memory '+id+' needs more room in both vaults.')
     sendCrystals(event)
     playCue(accepted?'save':'blocked')
+    return true
   } catch {
     notify('The memory could not be saved. Try again.')
+    return false
   } finally {
     setBusy(false)
   }
@@ -348,7 +396,7 @@ async function save() {
 
 function setBusy(pending: boolean) {
   busy=pending
-  get<HTMLButtonElement>('save').disabled=pending
+  get<HTMLButtonElement>('save').disabled=pending||demo.active
   get<HTMLButtonElement>('pause').disabled=pending
   updateObjective()
   updateXray()
@@ -365,21 +413,39 @@ function updateXray() {
   const index=attempts.findIndex(entry=>entry.id===selectedVersion)
   const chosen=attempts[index]
   const latest=attempts.at(-1)
-  const result=chosen?.smart
+  const lens=storage.strategy==='copy'?'copy':'smart'
+  const result=chosen?.[lens]
   const previous=chosen?attempts[index-1]:latest
   const hashes=result?.hashes ?? (workingCurrent ? workingHashes : [])
-  const refs=hashes.map(hash=>storage.smart.references(hash))
+  const refs=hashes.map((hash,id)=>lens==='smart'?storage.smart.references(hash):storage.copy.points.filter(point=>point.hashes[id]===hash).length)
   const reused=result?.presentBefore ?? refs.map(ref=>ref>0)
-  const live=get<HTMLSelectElement>('block-view').value==='live'
-  const states: CellState[]=hashes.map((_,id)=>live
-    ? refs[id]>1?'shared':refs[id]===1?'single':'unavailable'
+  const view=get<HTMLSelectElement>('block-view').value
+  const live=view==='live'
+  const changes=view==='changes'
+  const baseline=get<HTMLSelectElement>('compare-baseline')
+  if (baseline.options.length!==attempts.length+1) {
+    const value=baseline.value
+    baseline.innerHTML='<option value="">Previous attempt</option>'+attempts.map(entry=>
+      '<option value="'+entry.id+'">Memory '+entry.id+'</option>').join('')
+    if ([...baseline.options].some(option=>option.value===value)) baseline.value=value
+  }
+  const against=attempts.find(entry=>entry.id===baseline.value)??previous
+  const states: CellState[]=hashes.map((hash,id)=>changes
+    ? against&&hash===against[lens].hashes[id]?'pending':'new' : live
+    ? refs[id]>1&&lens==='smart'?'shared':refs[id]>0?'single':'unavailable'
     : result&&!result.accepted&&!reused[id]?'unavailable':reused[id]?'reused':'new')
   island.setOverlay({ states, selected:chosenCell })
   timeline.paint(attempts,storage,selectedVersion)
-  get('history-key').hidden=live
-  get('live-key').hidden=!live
+  get('history-key').hidden=live||changes
+  get('compare-baseline-row').hidden=!changes
+  get('live-key').hidden=!live||lens==='copy'
   const comparison=get('comparison')
   if (!hashes.length) comparison.textContent=hashError?'Block hashes are unavailable.':'Reading island blocks…'
+  else if (changes) comparison.textContent=against
+    ? hashes.filter((hash,index)=>hash!==against[lens].hashes[index]).length+' plots differ from '+against.id+'. Changed plots have a triangle.'
+    : 'Choose a recorded memory as the comparison baseline.'
+  else if (live&&lens==='copy') comparison.textContent=refs.filter(ref=>ref>0).length+' plots present in retained copies · '
+    +refs.filter(ref=>ref===0).length+' absent.'
   else if (live) comparison.textContent=refs.filter(ref=>ref>1).length+' shared · '
     +refs.filter(ref=>ref===1).length+' single reference · '+refs.filter(ref=>ref===0).length+' absent.'
   else {
@@ -388,12 +454,13 @@ function updateXray() {
     const basis=chosen?'when '+chosen.id+' reached Smart Vault':'currently in Smart Vault'
     const delta=previous?changed+(changed===1?' differs from ':' differ from ')+previous.id+'.'
       :hashes.length+' blocks in this memory.'
-    comparison.textContent=shared+' reused '+basis+'. '+delta
+    comparison.textContent=lens==='copy'?(result?(result.accepted?result.needed+' copied. ':result.needed+' needed · '+result.freeBefore+' free. '):'A full save copies every block. ')+delta:shared+' reused '+basis+'. '+delta
   }
   paintInspection(hashes,states)
   const canRetry=workingCurrent && workingDigest===chosen?.digest
-  get('vaults').innerHTML = vaultCard('copy',storage,chosen,latest,canRetry,busy,reclaimed.copy)
-    +vaultCard('smart',storage,chosen,latest,canRetry,busy,reclaimed.smart)
+  get('vaults').innerHTML=storage.activeKinds.map(kind=>vaultCard(kind,storage,chosen,latest,canRetry,busy||demo.active,reclaimed[kind])).join('')
+  get('physical').hidden=!storage.active('smart')
+  get<HTMLSelectElement>('block-view').options[1].text=lens==='copy'?'Live Copy Vault':'Live Smart Vault'
   paintMemoryLedger(chosen??latest)
   get('physical-blocks').innerHTML=storage.smart.physicalBlocks.map(({hash,references})=>
     '<i class="'+(references>1?'shared':'')+'" title="'+hash.slice(0,12)+' · '+references+' references"></i>').join('') || 'No blocks stored.'
@@ -417,9 +484,10 @@ function paintInspection(hashes: readonly string[], states: readonly CellState[]
   const offset=id*BLOCK_BYTES
   const location='Column '+(id%SIDE+1)+', row '+(Math.floor(id/SIDE)+1)
   const hash=hashes[id]
-  const references=hash ? storage.smart.references(hash) : 0
+  const lens=storage.strategy==='copy'?'copy':'smart'
+  const references=hash ? lens==='smart'?storage.smart.references(hash):storage.copy.points.filter(point=>point.hashes[id]===hash).length : 0
   inspect.textContent=location+' · bytes '+offset+'–'+(offset+BLOCK_BYTES-1)
-    + (hash ? ' · '+states[id]+' · '+references+' Smart Vault '+(references===1?'reference':'references')
+    + (hash ? ' · '+states[id]+' · '+references+' '+vaultNames[lens]+' '+(references===1?'reference':'references')
         +' · SHA-256 '+hash.slice(0,12)+'…'
       : hashError ? ' · Block hash unavailable.' : ' · Reading block hash…')
   inspect.textContent+=' · Block '+String(id+1).padStart(2,'0')
@@ -457,6 +525,7 @@ get('history').addEventListener('change',event=>{
   updateXray()
 })
 get('block-view').addEventListener('change',updateXray)
+get('compare-baseline').addEventListener('change',updateXray)
 get('cell').addEventListener('change',event=>{
   const value=(event.target as HTMLSelectElement).value
   inspectCell(value===''?null:Number(value))
@@ -507,7 +576,7 @@ function sparkle(x: number, y: number) {
 function sendCrystals(attempt: Attempt, only?: VaultKind) {
   if (reduced()) return
   for (const [kind,result] of [['copy',attempt.copy],['smart',attempt.smart]] as const) {
-    if (only&&kind!==only) continue
+    if (!storage.active(kind)||(only&&kind!==only)) continue
     const p=landmarks[kind]
     const target=island.worldScreenPosition(p.x,p.y-10)
     if (!result.accepted||result.reused) {
@@ -550,10 +619,15 @@ function paintDay() {
 function paintObservatory() {
   const latest=attempts.at(-1)
   island.setVaultUsage(storage.copy.used,storage.smart.used,storage.copy.capacity)
-  get('observatory-meters').innerHTML=(['copy','smart'] as const).map(kind=>{
+  island.setInactiveVault(storage.strategy==='comparison'?null:storage.strategy==='copy'?'smart':'copy')
+  get('strategy-label').textContent=(experience==='sandbox'?'Sandbox':'Adventure')+' · '+strategyNames[storage.strategy]
+  get('open-comparison').hidden=storage.strategy!=='comparison'
+  get('observatory-meters').innerHTML=storage.activeKinds.map(kind=>{
     const vault=storage[kind]
     const finite=Number.isFinite(vault.capacity)
+    const last=latestRetained(kind)
     const result=latest?.[kind]
+    const changed=last&&workingCurrent?workingHashes.filter((hash,index)=>hash!==last.hashes[index]).length:null
     const value=vault.used+' / '+(finite?vault.capacity:'∞')
     const path=result?result.accepted?result.needed+' new · '+result.reused+' reused':
       'Blocked · '+result.needed+' needed':'Awaiting a save'
@@ -561,9 +635,9 @@ function paintObservatory() {
       <div><b>${vaultNames[kind]}</b><strong>${value} blocks</strong></div>
       <progress value="${vault.used}" max="${finite?vault.capacity:Math.max(64,vault.used)}" aria-label="${vaultNames[kind]} live used blocks"></progress>
       <small>${finite?vault.free+' free':'Unlimited'} · ${vault.points.map(point=>point.id).join(', ')||'No memories'}</small>
-      <small>${path}</small></section>`
+      <small>${path}</small><small>${last?'Latest safe: '+last.id+(changed===null?'':' · '+changed+' unsaved'):'No recovery point'}</small></section>`
   }).join('')
-  get('shrine-flow').innerHTML=latest?(['copy','smart'] as const).map(kind=>{
+  get('shrine-flow').innerHTML=latest?storage.activeKinds.map(kind=>{
     const result=latest[kind]
     return '<p class="'+kind+'"><b>Save Shrine → '+vaultNames[kind]+'</b><span>'
       +(result.accepted?result.needed+' stored · '+result.reused+' reused':'Blocked · '+result.freeBefore+' free')+'</span></p>'
@@ -599,7 +673,7 @@ function paintMemoryLedger(attempt: Attempt | undefined) {
   const ledger=get('memory-ledger')
   ledger.hidden=!attempt
   if (!attempt) return
-  const rows=(['copy','smart'] as const).map(kind=>{
+  const rows=storage.activeKinds.map(kind=>{
     const result=attempt[kind]
     const state=result.accepted ? result.needed+' stored' : 'Blocked · '+result.needed+' needed'
     const reused=kind==='smart'&&result.reused?' · '+result.reused+' reused':''
@@ -614,7 +688,110 @@ for(const dialog of document.querySelectorAll('dialog')) {
 const menu=get<HTMLDialogElement>('menu-dialog')
 const confirmDialog=get<HTMLDialogElement>('confirm-dialog')
 const report=get<HTMLDialogElement>('results-dialog')
+const journey=get<HTMLDialogElement>('journey-dialog')
 let onConfirm: (()=>void) | undefined
+
+function latestRetained(kind:VaultKind) {
+  const points=storage[kind].points
+  for (let index=attempts.length-1;index>=0;index--) {
+    const point=points.find(entry=>entry.id===attempts[index].id&&entry.digest===attempts[index].digest)
+    if(point) return point
+  }
+  return undefined
+}
+
+function rememberCapacity(kind:CapacityEvent['kind'],id:string) {
+  capacityHistory.push({kind,id,copy:storage.copy.used,smart:storage.smart.used})
+}
+
+get('adventure-menu').addEventListener('click',()=>{
+  if (busy) return
+  stopDemo()
+  get('journey-current').textContent=scenarioNames[scenario]+' · '+strategyNames[storage.strategy]
+  get<HTMLSelectElement>('journey-island').value=scenario
+  get<HTMLSelectElement>('journey-capacity').value=String(storage.copy.capacity)
+  journey.querySelector<HTMLInputElement>('input[value="comparison"]')!.checked=true
+  journey.showModal()
+})
+get('journey-continue').addEventListener('click',()=>journey.close())
+get('journey-settings').addEventListener('click',()=>{journey.close();openSettings()})
+function startJourney(mode:Experience, guided=false) {
+  const next=get<HTMLSelectElement>('journey-island').value as Scenario
+  const capacity=Number(get<HTMLSelectElement>('journey-capacity').value)
+  const strategy=guided?'comparison':journey.querySelector<HTMLInputElement>('input[name="journey-strategy"]:checked')!.value as Strategy
+  journey.close()
+  requestReset(next,capacity,strategy,mode,guided?()=>{
+    demo.active=true
+    demo.index=0
+    demo.paused=true
+    get('demo-tray').hidden=false
+    paintDemo()
+  }:undefined)
+}
+get('begin-adventure').addEventListener('click',()=>startJourney('adventure'))
+get('begin-sandbox').addEventListener('click',()=>startJourney('sandbox'))
+get('run-demo').addEventListener('click',()=>startJourney('adventure',true))
+
+const demoSteps=['Save memory A','Apply the first island edit','Save memory B','Apply the second island edit','Attempt memory C']
+function paintDemo(message?:string) {
+  get('demo-state').textContent=message??(demo.active?(demoSteps[demo.index]??'Finishing save…'):'Demo stopped.')
+  get('demo-pause').textContent=demo.paused?'Play demo':'Pause demo'
+  get<HTMLButtonElement>('demo-pause').disabled=!demo.active
+  get<HTMLButtonElement>('demo-step').disabled=!demo.active||!demo.paused||demo.running
+  setBusy(busy)
+}
+function stopDemo(message?:string) {
+  if (!demo.active) return
+  clearTimeout(demo.timer)
+  demo.active=false
+  demo.paused=true
+  demo.generation++
+  paintDemo(message)
+}
+function scheduleDemo() {
+  clearTimeout(demo.timer)
+  if (!demo.active||demo.paused||demo.running) return
+  const speed=Number(get<HTMLSelectElement>('demo-speed').value)
+  demo.timer=window.setTimeout(()=>void stepDemo(),2800/speed)
+}
+async function stepDemo() {
+  if (!demo.active||demo.running||busy||document.hidden) return
+  demo.running=true
+  const generation=demo.generation
+  paintDemo()
+  let success=true
+  if (demo.index%2===0) success=await save(true)
+  else guideRound(true)
+  demo.running=false
+  if (!demo.active||generation!==demo.generation) return
+  if (!success) {stopDemo('Demo stopped because the save could not be verified.');return}
+  demo.index++
+  if (demo.index===demoSteps.length) {
+    stopDemo('Demo paused at the festival. Choose what to keep, then call the storm.')
+    return
+  }
+  paintDemo()
+  scheduleDemo()
+}
+get('demo-pause').addEventListener('click',()=>{
+  if (!demo.active) return
+  demo.paused=!demo.paused
+  paintDemo()
+  scheduleDemo()
+})
+get('demo-step').addEventListener('click',()=>{if(demo.paused)void stepDemo()})
+get('demo-stop').addEventListener('click',()=>{stopDemo();get('demo-tray').hidden=true})
+get('demo-speed').addEventListener('change',scheduleDemo)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDemo('Demo stopped when the tab was hidden.')})
+
+get('collapse-observatory').addEventListener('click',()=>{
+  const body=get('observatory-body')
+  body.hidden=!body.hidden
+  const button=get('collapse-observatory')
+  button.setAttribute('aria-expanded',String(!body.hidden))
+  button.setAttribute('aria-label',body.hidden?'Expand Observatory':'Collapse Observatory')
+  button.textContent=body.hidden?'+':'−'
+})
 
 function confirmAction(title: string, detail: string, label: string, action: ()=>void) {
   get('confirm-title').textContent=title
@@ -650,11 +827,12 @@ get('vaults').addEventListener('click',event=>{
 })
 
 function deleteMemory(kind: VaultKind, id: string) {
-  if (!storage[kind].points.some(point=>point.id===id)) return
+  if (!storage.active(kind)||!storage[kind].points.some(point=>point.id===id)) return
   const p=landmarks[kind]
   const anchor=island.worldScreenPosition(p.x,p.y-12)
   const freed=storage[kind].delete(id)
   reclaimed[kind]=freed
+  rememberCapacity('delete',id)
   queueSessionWrite()
   updateObjective()
   updateXray()
@@ -669,11 +847,12 @@ function deleteMemory(kind: VaultKind, id: string) {
 async function retryMemory(kind: VaultKind, id: string) {
   const index=attempts.findIndex(entry=>entry.id===id)
   const attempt=attempts[index]
-  if (busy||!attempt||attempt[kind].accepted) return
+  if (busy||demo.active||!storage.active(kind)||!attempt||attempt[kind].accepted) return
   setBusy(true)
   try {
     const next=await storage.retry(attempt,kind,encodeWorld(world))
     attempts[index]=next
+    rememberCapacity('retry',id)
     queueSessionWrite()
     const result=next[kind]
     notify(result.accepted ? 'Memory '+id+' saved to '+vaultNames[kind]+' on retry.'
@@ -692,7 +871,7 @@ async function retryMemory(kind: VaultKind, id: string) {
 
 async function restoreMemory(kind: VaultKind, id: string) {
   const point=storage[kind].points.find(point=>point.id===id)
-  if (busy||!point) return
+  if (busy||demo.active||!storage.active(kind)||!point) return
   setBusy(true)
   try {
     const restored=decodeWorld(await storage[kind].restore(id))
@@ -702,9 +881,11 @@ async function restoreMemory(kind: VaultKind, id: string) {
     workingHashes=point.hashes
     workingDigest=point.digest
     workingCurrent=true
+    const baseline=damaged?preStorm:undefined
+    const lostPlots=baseline?point.hashes.filter((hash,index)=>hash!==baseline[index]).length:undefined
     damaged=false
     scars=[]
-    recovery={id,vault:kind,digest:point.digest}
+    recovery={id,vault:kind,digest:point.digest,lostPlots}
     queueSessionWrite()
     get('effects').replaceChildren()
     island.showRecovery()
@@ -713,14 +894,19 @@ async function restoreMemory(kind: VaultKind, id: string) {
     notify('Memory '+id+' restored from '+vaultNames[kind]+' · SHA-256 verified.')
     get('xray').focus()
   } catch (error) {
+    stopDemo('Demo stopped because recovery failed.')
     notify('Recovery failed. '+(error instanceof Error ? error.message : 'Could not read the memory.'))
   } finally {
     setBusy(false)
   }
 }
 
-get('storm').addEventListener('click',()=>{
-  if (busy||stormCalled) return
+get('storm').addEventListener('click',async()=>{
+  if (busy||demo.active||(experience==='adventure'&&!freeBuild&&stormCalled)||damaged) return
+  setBusy(true)
+  try { preStorm=(await prepareWorld(encodeWorld(world))).hashes }
+  catch { notify('The island could not be verified before the storm.');return }
+  finally { setBusy(false) }
   const next=stormDamage(world)
   const plots=next.filter(tile=>tile.item!==world[tile.id].item||tile.variant!==world[tile.id].variant)
     .map(tile=>tile.id)
@@ -740,8 +926,8 @@ get('storm').addEventListener('click',()=>{
 })
 
 get('find-recovery').addEventListener('click',()=>{
-  const kind=storage.smart.points.length?'smart':'copy'
-  const point=storage[kind].points.at(-1)
+  const kind=storage.active('smart')&&storage.smart.points.length?'smart':storage.activeKinds[0]
+  const point=latestRetained(kind)
   if (point) selectedVersion=point.id
   collapseDrawer(false)
   toggleXray(true)
@@ -753,12 +939,18 @@ get('find-recovery').addEventListener('click',()=>{
   }
 })
 
-get('pause').addEventListener('click',()=>{
+get('pause').addEventListener('click',openSettings)
+function openSettings() {
+  if(demo.active) {
+    clearTimeout(demo.timer)
+    demo.paused=true
+    paintDemo()
+  }
   get('paused-scenario').textContent=scenarioNames[scenario]+' · Paused'
   get<HTMLSelectElement>('scenario-choice').value=scenario
   get<HTMLSelectElement>('capacity-choice').value=String(storage.copy.capacity)
   menu.showModal()
-})
+}
 get('resume').addEventListener('click',()=>menu.close())
 
 function openReport() {
@@ -768,6 +960,26 @@ function openReport() {
   get('next-island').textContent='Try '+scenarioNames[scenario==='peaceful'?'chaos':'peaceful']
   report.showModal()
 }
+
+get('open-comparison').addEventListener('click',()=>{
+  openReport()
+  const last=attempts.at(-1)
+  const summary=storage.activeKinds.map(kind=>{
+    const vault=storage[kind], receipt=last?.[kind]
+    const limit=Number.isFinite(vault.capacity)?vault.capacity:'∞'
+    const outcome=receipt?receipt.accepted?receipt.needed+' stored · '+receipt.reused+' reused':
+      'Rejected · '+receipt.needed+' needed, '+receipt.freeBefore+' free':'No save attempts yet'
+    return `<section class="${kind} ${receipt&&!receipt.accepted?'rejected':''}">
+      ${picture(vaultArt(kind==='smart').toDataURL())}<div><h3>${vaultNames[kind]}</h3>
+      <p>${vault.used} / ${limit} blocks · ${limit==='∞'?'unlimited':vault.free+' free'}</p>
+      <p>${outcome}</p><p>Latest recovery · ${latestRetained(kind)?.id??'none'}</p>
+      <p>${vault.points.map(point=>point.id).join(' · ')||'No retained memories'}</p></div></section>`
+  }).join('')
+  const history=capacityHistory.slice(-10).map(event=>`<li>${event.kind} ${event.id} · Copy ${event.copy} · Smart ${event.smart}</li>`).join('')
+  get('report-data').insertAdjacentHTML('afterbegin',`<h3>${last?'Save '+last.id+' · identical island data':'Vault comparison'}</h3>
+    <div class="comparison-board">${summary}</div><details class="report-section"><summary>Capacity history</summary>
+    <ol>${history||'<li>No storage events yet.</li>'}</ol></details>`)
+})
 
 get('show-results').addEventListener('click',openReport)
 get('menu-results').addEventListener('click',openReport)
@@ -780,11 +992,11 @@ get('free-build').addEventListener('click',()=>{
   get('save').focus()
 })
 
-function requestReset(next: Scenario, capacity: number) {
+function requestReset(next: Scenario, capacity: number, strategy=storage.strategy, mode=experience, after?:()=>void) {
   if (menu.open) menu.close()
   if (report.open) report.close()
   confirmAction('Start '+scenarioNames[next]+'?', 'Resetting replaces the working island and clears all memories in both vaults.',
-    'Start island', ()=>resetScenario(next,capacity))
+    'Start island', ()=>{resetScenario(next,capacity,strategy,mode);after?.()})
 }
 
 get('reset').addEventListener('click',()=>requestReset(get<HTMLSelectElement>('scenario-choice').value as Scenario,
@@ -792,10 +1004,15 @@ get('reset').addEventListener('click',()=>requestReset(get<HTMLSelectElement>('s
 get('replay').addEventListener('click',()=>requestReset(scenario,storage.copy.capacity))
 get('next-island').addEventListener('click',()=>requestReset(scenario==='peaceful'?'chaos':'peaceful',storage.copy.capacity))
 
-function resetScenario(next: Scenario, capacity: number) {
+function resetScenario(next: Scenario, capacity: number, strategy:Strategy, mode:Experience) {
+  stopDemo()
+  get('demo-tray').hidden=true
   scenario=next
+  experience=mode
+  capacityHistory=[]
+  preStorm=undefined
   document.title='SAVEPOINT · '+scenarioNames[next]
-  storage=new IslandStorage(capacity)
+  storage=new IslandStorage(capacity,strategy)
   attempts.length=0
   reclaimed={}
   stormCalled=false
@@ -878,9 +1095,9 @@ let pending=false
 
 function captureSession(): Session {
   return {
-    world:encodeWorld(world),scenario,capacity:storage.copy.capacity,vaults:storage.archive(),
+    world:encodeWorld(world),scenario,strategy:storage.strategy,experience,capacityHistory:[...capacityHistory],capacity:storage.copy.capacity,vaults:storage.archive(),
     attempts:[...attempts],settings:{sound:soundChoice.checked,motion:reduceMotion.checked},
-    progress:{round:appliedRound,storm:stormCalled,damaged,scars:[...scars],freeBuild,recovery},
+    progress:{round:appliedRound,storm:stormCalled,damaged,scars:[...scars],freeBuild,recovery,preStorm},
   }
 }
 
@@ -933,6 +1150,9 @@ async function resumeSession() {
       storage=loaded.storage
       attempts.push(...saved.attempts)
       scenario=saved.scenario
+      experience=saved.experience
+      preStorm=saved.progress.preStorm
+      capacityHistory=saved.capacityHistory??[]
       document.title='SAVEPOINT · '+scenarioNames[scenario]
       soundChoice.checked=saved.settings.sound
       audio.setEnabled(soundChoice.checked)

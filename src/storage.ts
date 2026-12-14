@@ -2,11 +2,16 @@ import { BLOCK_BYTES, TILE_COUNT, WORLD_BYTES, decodeWorld } from './world'
 
 export type Manifest = Readonly<{ id: string; digest: string; hashes: readonly string[] }>
 export type VaultKind = 'copy' | 'smart'
+export type Strategy = VaultKind | 'comparison'
+export type Experience = 'adventure' | 'sandbox'
 export type Attempt = Readonly<{ id: string; digest: string; copy: SaveResult; smart: SaveResult }>
 export type SaveResult = Readonly<{
+  inactive?: true
   id: string; accepted: boolean; needed: number; freeBefore: number; used: number; reused: number
   hashes: readonly string[]; presentBefore: readonly boolean[]
 }>
+export const vaultKinds = ['copy','smart'] as const
+export const strategyNames = {copy:'Full Backup',smart:'Incremental Snapshot',comparison:'Comparison'} as const
 
 export async function sha256(bytes: Uint8Array) {
   const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))
@@ -152,15 +157,21 @@ export class IslandStorage {
   readonly copy: CopyVault
   readonly smart: SmartVault
   private inFlight = false
-  constructor(capacity: number) {
+  constructor(capacity: number, readonly strategy: Strategy='comparison') {
     this.copy = new CopyVault(capacity)
     this.smart = new SmartVault(capacity)
   }
+  active(kind: VaultKind) { return this.strategy==='comparison'||this.strategy===kind }
+  get activeKinds() { return vaultKinds.filter(kind=>this.active(kind)) }
 
   archive(): VaultArchive { return {copy:this.copy.archive(),smart:this.smart.archive()} }
 
-  static async fromArchive(capacity: number, archive: VaultArchive) {
-    const storage=new IslandStorage(capacity)
+  static async fromArchive(capacity: number, archive: VaultArchive, strategy: Strategy='comparison') {
+    const storage=new IslandStorage(capacity,strategy)
+    if ((!storage.active('copy')&&archive.copy.length)
+      ||(!storage.active('smart')&&(archive.smart.points.length||archive.smart.blocks.length))) {
+      throw new Error('The inactive vault contains data.')
+    }
     const agree=(point: Manifest, data: Prepared) => point.digest===data.digest
       && point.hashes.length===TILE_COUNT && point.hashes.every((hash,index)=>hash===data.hashes[index])
     for (const {point,bytes} of archive.copy) {
@@ -195,11 +206,17 @@ export class IslandStorage {
     if ([...this.copy.points, ...this.smart.points].some(point => point.id === id)) {
       throw new Error('This recovery point already exists.')
     }
-    return this.withPrepared(bytes, prepared => Object.freeze({ id, digest: prepared.digest,
-      copy: this.copy.commit(id, prepared), smart: this.smart.commit(id, prepared) }))
+    return this.withPrepared(bytes, prepared => {
+      // The inactive receipt carries only attempt hashes for history and no storage outcome.
+      const receipt=(kind:VaultKind):SaveResult=>this.active(kind)?this[kind].commit(id,prepared):
+        Object.freeze({id,inactive:true,accepted:false,needed:0,freeBefore:0,used:0,reused:0,
+          hashes:Object.freeze([...prepared.hashes]),presentBefore:Object.freeze(prepared.hashes.map(()=>false))})
+      return Object.freeze({id,digest:prepared.digest,copy:receipt('copy'),smart:receipt('smart')})
+    })
   }
 
   async retry(attempt: Attempt, kind: VaultKind, bytes: Uint8Array): Promise<Attempt> {
+    if (!this.active(kind)||attempt[kind].inactive) throw new Error('That vault is inactive.')
     if (attempt[kind].accepted) throw new Error('This vault already saved the memory.')
     return this.withPrepared(bytes, prepared => {
       if (prepared.digest !== attempt.digest) {

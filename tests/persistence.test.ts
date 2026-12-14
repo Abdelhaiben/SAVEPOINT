@@ -30,7 +30,7 @@ describe('versioned local saves',()=>{
 
   it('rejects unsupported versions and corruption in the working payload',async()=>{
     const record=await fixture()
-    await expect(validateSession({...record,version:2})).rejects.toThrow('version')
+    await expect(validateSession({...record,version:3})).rejects.toThrow('version')
     record.session.world[6]^=1
     await expect(validateSession(record)).rejects.toThrow('integrity')
   })

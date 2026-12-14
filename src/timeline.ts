@@ -74,8 +74,8 @@ export class SnapshotTimeline {
         button.append(preview)
         const label=document.createElement('span')
         label.className='snapshot-status'
-        label.textContent=kinds.map((kind,index)=>(kind==='copy'?'Copy':'Smart')+' '
-          +(retained[index].has(id)?'retained':attempt[kind].accepted?'deleted':'rejected')).join(' · ')
+        label.textContent=storage.activeKinds.map(kind=>(kind==='copy'?'Copy':'Smart')+' '
+          +(storage[kind].points.some(point=>point.id===id)?'retained':attempt[kind].accepted?'deleted':'rejected')).join(' · ')
         button.append(label)
         this.cards.set(id,button)
         this.strip.append(button)

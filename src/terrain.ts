@@ -58,9 +58,9 @@ const shoals: readonly Point[][] = [
   [[34,189],[42,187],[48,191],[49,198],[41,203],[30,199],[29,194]],
   [[269,199],[276,195],[283,199],[287,204],[283,208],[274,209],[267,205]],
 ]
-const meadow = ['#85a749','#95b350','#9cb653','#8caf4c','#83a346','#91ae4b','#a6b859']
-const sand = ['#e8c387','#f0cd90','#f8d99c','#dec084','#e5c283','#edd09b']
-const cliff = ['#7b5549','#ad7b57','#986c51','#c09367','#806354','#65504b','#b99372']
+const meadow = ['#74993c','#86a643','#91b747','#9bb94f','#80ad45','#9cb348','#b2c455']
+const sand = ['#d9ab67','#e9c181','#f9da98','#d9ad71','#efd39b','#e7bd7e']
+const cliff = ['#715252','#b38155','#9a6d52','#c89668','#85716a','#544950','#c29975']
 
 const shift = (points: readonly Point[], x: number, y: number): Point[] =>
   points.map(([a,b]) => [a+x,b+y])
@@ -73,6 +73,7 @@ function coast(ctx: CanvasRenderingContext2D, points: readonly Point[], seed: nu
   poly(ctx, '#70ccc0', shift(points, 0, height+2))
   poly(ctx, '#b1e2ce', shift(points, 0, height+1))
   poly(ctx, '#725348', shift(points, 0, height))
+  const eddies=random(seed+13)
 
   for (let i = 0; i < points.length; i++) {
     const [a,b] = points[i]
@@ -93,12 +94,19 @@ function coast(ctx: CanvasRenderingContext2D, points: readonly Point[], seed: nu
       poly(ctx, '#59474780', [[mid,crease],[xx,yy+height*.64],
         [xx+offset,yy+height-1],[x+offset,y+height-1]])
       box(ctx, '#58474470', xx+1, yy+height-4, 2, 2)
+      if (height>8&&eddies()>.25) {
+        const edge=height+Math.round(eddies()*4)+1
+        const foam: Point[]=[[x+1,y+edge],[mid,crease+height*.57],[xx-2,yy+edge]]
+        stroke(ctx,'#5ce2d7aa',foam)
+        box(ctx,'#d8fff0',xx-2,yy+height+1,2+Math.floor(eddies()*3),1)
+        if(eddies()>.44) box(ctx,'#41d4cb',mid,crease+height*.7+3,3,1)
+      }
     }
   }
 
   poly(ctx, '#577e3a', points)
   const inner = points.map(([x,y]) => [x, y-(y>135?2:0)] as Point)
-  poly(ctx, '#8ead4e', inner)
+  poly(ctx, '#8bae48', inner)
   const shoreline = [
     [[24,159],[47,169],[55,178],[85,186],[102,186],[123,197],[162,199],[174,208],
       [150,211],[123,212],[88,208],[55,198],[34,182]],
@@ -132,8 +140,9 @@ function coast(ctx: CanvasRenderingContext2D, points: readonly Point[], seed: nu
     const x=Math.floor(rand()*WORLD_W), y=Math.floor(rand()*WORLD_H)
     if (!contains(inner,x,y) || !contains(inner,x+2,y+2)) continue
     if (height > 8 && shoreline.some(line => contains(line,x,y))) continue
-    box(ctx,'#739643',x,y,1,2)
-    box(ctx,'#b6c665',x+1,y-1,1,2)
+    box(ctx,'#668b38',x,y,1,2)
+    box(ctx,'#b3c764',x+1,y-1,1,2)
+    if (i%4===0) box(ctx,'#d2d178',x+2,y,1,1)
   }
   for (let i=0; i<points.length; i++) {
     const [x,y] = points[i], [xx,yy] = points[(i+1)%points.length]
@@ -143,7 +152,7 @@ function coast(ctx: CanvasRenderingContext2D, points: readonly Point[], seed: nu
       const a = Math.round(x-j), b = Math.round(y+(yy-y)*u)
       if (!shoreline.some(line => contains(line,a,b))) {
         box(ctx,'#6f943d',a,b-1,2,1+Math.floor(rand()*3))
-        box(ctx,'#a8ba51',a,b-2,1,2)
+        box(ctx,'#bdd264',a,b-2,1,2)
       }
       if (rand() > .35) box(ctx,rand()>.4?'#a3e0cd':'#4abab3',a-1,b+height+2,2+Math.floor(rand()*3),1)
     }
@@ -185,6 +194,17 @@ function creek(ctx: CanvasRenderingContext2D) {
   oval(ctx,'#c5f5dc',226,84,7,2)
   rock(ctx,217,86,7)
   rock(ctx,238,86,6)
+  const cascade=random(553)
+  for(let i=0;i<37;i++) {
+    const x=219+Math.floor(cascade()*18), y=67+Math.floor(cascade()*15)
+    if ((x<223&&y<77)||(x>234&&y>77)) continue
+    box(ctx,i%5===0?'#c9fff4':i%3===0?'#23c4d3':'#68e4df',x,y,1,i%4===0?4:2)
+  }
+  for(let i=0;i<31;i++) {
+    const x=212+cascade()*31,y=81+cascade()*8
+    if (i%2===0) box(ctx,'#9ef5e9',x,y,2,1)
+    else box(ctx,'#e2fff2',x,y,1,1)
+  }
 }
 
 export function terrain() {
@@ -198,6 +218,8 @@ export function terrain() {
   trail(ctx,[[290,122],[311,124],[335,132],[357,139],[368,157],[361,174],[358,190]],47)
   trail(ctx,[[177,128],[161,145],[153,158],[165,178],[178,187]],14)
   trail(ctx,[[311,124],[320,112],[329,101],[343,87],[353,75]],36)
+  trail(ctx,[[192,131],[197,122],[204,119],[216,123],[227,130]],52)
+  trail(ctx,[[296,117],[303,105],[305,94],[317,100],[333,104],[348,100]],58)
   creek(ctx)
   const pads: Point[] = [[265,97],[273,101],[266,144],[273,161],[263,175],[278,182]]
   pads.forEach(([x,y],i) => {
@@ -216,6 +238,15 @@ export function terrain() {
   accents.forEach(([x,y],i) => {
     flowers(ctx,76+i,x,y,4+Math.floor(rand()*5),i%3)
     if (i%3===0) rock(ctx,x-6,y+1,4+Math.floor(rand()*3))
+  })
+  const gardens: Point[]=[[36,123],[56,114],[70,168],[88,156],[107,184],[130,146],[145,180],
+    [171,153],[187,173],[206,157],[233,173],[238,194],[255,176],[292,158],[318,180],
+    [338,183],[365,176],[388,148],[402,127],[296,94],[304,111],[335,113],[373,107],
+    [181,94],[205,82],[242,44],[140,58],[91,78]]
+  gardens.forEach(([x,y],i)=>{
+    oval(ctx,'#789737',x,y,6,2)
+    flowers(ctx,914+i*31,x,y,4+i%4,i%3)
+    if(i%5===0) rock(ctx,x+5,y+2,5)
   })
   for (const [x,y] of [[116,120],[200,159],[224,107],[341,163],[395,115],[188,193],[301,147]]) {
     oval(ctx,'#6b8d40',x,y,5,2)
@@ -240,17 +271,17 @@ function campfire(ctx: CanvasRenderingContext2D, x: number, y: number) {
 
 export function ocean() {
   const ctx = canvas(284,200)
-  box(ctx,'#1b7884',0,0,284,200)
+  box(ctx,'#096174',0,0,284,200)
   const rand=random(924)
-  const colors=['#1f7d87','#1c7480','#23828a','#207985','#298a90','#217f88']
+  const colors=['#157b89','#0d6a7d','#147386','#0e6e80','#228d98','#178091']
   for (let i=0;i<1700;i++) {
     const x=Math.floor(rand()*284), y=Math.floor(rand()*200)
     box(ctx,colors[Math.floor(rand()*colors.length)],x,y,2+Math.floor(rand()*13),1+Math.floor(rand()*3))
   }
-  for (let i=0;i<85;i++) {
+  for (let i=0;i<190;i++) {
     const x=Math.floor(rand()*284), y=Math.floor(rand()*200)
-    box(ctx,'#4dabaa',x,y,2+Math.floor(rand()*7),1)
-    if (i%3===0) box(ctx,'#78c6bb',x+3,y+1,2,1)
+    box(ctx,i%5===0?'#54c6c4':'#228e9a',x,y,2+Math.floor(rand()*9),1)
+    if (i%5===0) box(ctx,'#91efe3',x+3,y+1,2,1)
   }
   return ctx.canvas
 }

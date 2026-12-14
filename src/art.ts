@@ -6,8 +6,8 @@ const bark = '#69442d'
 
 function canopy(ctx: CanvasRenderingContext2D, seed: number, variant: number) {
   const colors = [
-    ['#214535', '#30633d', '#488747', '#6ba348', '#92bc51', '#bcce65'],
-    ['#654057', '#944c70', '#c2688c', '#e587a2', '#f6afbb', '#ffd0ce'],
+    ['#194337', '#28653b', '#4a8f39', '#73a940', '#a2c849', '#d7de6c'],
+    ['#70384f', '#a7486c', '#ca6791', '#ea8aa9', '#ffc0cc', '#ffe4d9'],
     ['#365341', '#497345', '#6a9945', '#93af49', '#c3c157', '#e1d178'],
   ][variant]
   const rand = random(seed)
@@ -25,6 +25,10 @@ function canopy(ctx: CanvasRenderingContext2D, seed: number, variant: number) {
       const xx = x + Math.cos(angle) * distance
       const yy = y - 2 + Math.sin(angle) * distance * .65
       box(ctx, colors[yy < y - 3 ? 4 + Number(rand() > .86) : 2 + Number(rand() > .33)], xx, yy, rand() > .6 ? 2 : 1, 1)
+      if(j%9===0&&yy<y-2) {
+        box(ctx,colors[4],xx-1,yy,3,1)
+        box(ctx,colors[5],xx,yy-1,2,1)
+      }
     }
   })
 }
@@ -90,6 +94,10 @@ function cottage(ctx: CanvasRenderingContext2D, variant: number) {
     stroke(ctx, swatch[4], [[x,y],[x+20-row*2,y+4]], 1)
     for (let i=0; i<3; i++) stroke(ctx, swatch[4], [[x+5+i*5,y],[x+7+i*5,y-4]])
   }
+  for (const [x,y] of [[7,31],[12,26],[17,22],[22,17],[14,34],[19,30],[24,25],[29,20],[34,14]]) {
+    box(ctx,swatch[3],x,y,3,1)
+    box(ctx,swatch[4],x+3,y+1,1,2)
+  }
   poly(ctx, '#674d42', [[24,6],[36,3],[39,5],[38,18],[32,22],[25,18]])
   poly(ctx, '#bca08a', [[26,7],[33,9],[33,19],[26,17]])
   poly(ctx, '#f1d7b3', [[23,5],[35,1],[40,4],[40,7],[33,11],[23,8]])
@@ -104,10 +112,30 @@ function cottage(ctx: CanvasRenderingContext2D, variant: number) {
   poly(ctx, '#93856b', [[36,58],[46,61],[52,58],[55,60],[47,64],[35,61]])
   box(ctx, '#613e2d', 55, 48, 1, 6)
   box(ctx, '#ffd991', 54, 49, 2, 3)
+  for(const [x,y] of [[10,50],[21,53],[23,49],[29,54],[33,55],[58,53],[62,52]]) {
+    box(ctx,'#815e4d',x,y,3,1)
+    box(ctx,'#d8b693',x,y-1,2,1)
+  }
   for (const [x,y] of [[7,52],[11,54],[17,55],[28,57],[58,57],[64,55]]) {
     oval(ctx, '#345331', x, y, 3, 2)
     box(ctx, '#83a845', x-2, y-2, 3, 2)
   }
+}
+
+export function hudVine() {
+  const ctx=canvas(34,22)
+  stroke(ctx,'#4d6632',[[1,20],[5,10],[14,6],[23,3],[32,7]],2)
+  for(const [x,y,direction] of [[5,12,-1],[8,8,1],[14,6,-1],[19,5,1],[24,4,-1],[29,6,1]]) {
+    poly(ctx,'#314935',[[x-2,y],[x+direction*4,y-4],[x+direction*6,y-3],[x+direction*4,y+1],[x,y+2]])
+    poly(ctx,'#92ad46',[[x,y],[x+direction*4,y-3],[x+direction*5,y-3],[x+direction*3,y+1]])
+    box(ctx,'#c9d260',x+direction*3,y-2,2,1)
+  }
+  for(const [x,y] of [[7,12],[19,6],[29,8]]) {
+    box(ctx,'#bb6a86',x-2,y,5,2)
+    box(ctx,'#eb9fa9',x,y-2,2,6)
+    box(ctx,'#ffe198',x,y,2,2)
+  }
+  return ctx.canvas.toDataURL()
 }
 
 export function flowers(ctx: CanvasRenderingContext2D, seed: number, x: number, y: number, size: number, variant = 0) {
@@ -246,7 +274,13 @@ export function icon(name: string) {
   const ctx = canvas(16,16)
   const pale = '#fff0cc'
   const dark = '#3e2c27'
-  if (name === 'save') {
+  if (name === 'gem') {
+    poly(ctx,'#214052',[[8,0],[14,5],[15,10],[8,16],[1,11],[2,5]])
+    poly(ctx,'#20a5d0',[[8,1],[13,6],[14,10],[8,14],[3,10],[3,6]])
+    poly(ctx,'#8cf4f3',[[8,1],[8,7],[4,10],[3,6]])
+    poly(ctx,'#277aa8',[[8,8],[13,6],[14,10],[8,14]])
+    stroke(ctx,'#cfffee',[[8,3],[9,7],[6,9]])
+  } else if (name === 'save') {
     poly(ctx, dark, [[1,1],[12,1],[15,4],[15,15],[1,15]])
     poly(ctx, pale, [[2,2],[11,2],[14,5],[14,14],[2,14]])
     box(ctx, '#93694b', 4,2,7,5)

@@ -58,21 +58,22 @@ function comparisonLine(copy: number, smart: number, savings: number | null) {
     <p class="result-savings">${percent.format(savings)} less storage in Smart Vault</p>`
 }
 
-export type Recovery = { id:string; vault:VaultKind; digest:string }
+export type Recovery = { id:string; vault:VaultKind; digest:string; lostPlots?:number }
 
 export function resultsMarkup(storage: IslandStorage, attempts: readonly Attempt[], recovered: Recovery | null) {
   const matched=matchedHistory(storage.copy.points,storage.smart.points)
   const requested=attempts.slice(0,3)
   const model=historyFootprint(requested.map(attempt=>attempt.smart))
   const list=(points: readonly {id:string}[])=>points.map(point=>point.id).join(', ')||'none'
-  return `<section class="report-section" aria-labelledby="matched-heading"><h3 id="matched-heading">Matched retained memories</h3>
+  return `${storage.strategy==='comparison'? `<section class="report-section" aria-labelledby="matched-heading"><h3 id="matched-heading">Matched retained memories</h3>
     <p>${matched.ids.length?'Compared: '+matched.ids.join(', '):'No shared recovery points.'}</p>
-    ${comparisonLine(matched.copy,matched.smart,matched.savings)}</section>
+    ${comparisonLine(matched.copy,matched.smart,matched.savings)}</section>`:''}
     <section class="report-section"><h3>Current recovery coverage</h3>
-      <p>Copy Vault · ${list(storage.copy.points)}<br>Smart Vault · ${list(storage.smart.points)}</p>
+      <p>${storage.activeKinds.map(kind=>vaultNames[kind]+' · '+list(storage[kind].points)).join('<br>')}</p>
       ${recovered?`<p class="verified">Memory ${recovered.id} restored from ${vaultNames[recovered.vault]} · SHA-256 verified</p>
-      <code>${recovered.digest.slice(0,16)}…</code>`:'<p>Restore a memory to verify recovery.</p>'}</section>
-    ${requested.length===3?`<details class="report-section"><summary>Modeled A–C without capacity limits</summary>
+      <code>${recovered.digest.slice(0,16)}…</code>
+      ${recovered.lostPlots===undefined?'':`<p>${recovered.lostPlots} plots differ from the island before the storm.</p>`}`:'<p>Restore a memory to verify recovery.</p>'}</section>
+    ${requested.length===3&&storage.strategy==='comparison'?`<details class="report-section"><summary>Modeled A–C without capacity limits</summary>
       ${comparisonLine(model.copy,model.smart,model.savings)}</details>`:''}
     <p class="footnote">Payload only · ${BLOCK_BYTES} bytes per block. Smart Vault models content-addressed snapshots.</p>`
 }

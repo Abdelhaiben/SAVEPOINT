@@ -5,7 +5,7 @@ import { CELL_H, CELL_W, cellAt, cellOrigin, center, cloud, GRID_LEFT, GRID_TOP,
 import { editTile, Ground, Item, SIDE, TILE_COUNT, type Tile, type Tool } from './world'
 import { IslandWeather, seasonalArt } from './weather'
 import { keeperStart,walkStep } from './keeper'
-import { landmarks,vaultArt,shrineArt,visualFill } from './landmarks'
+import { landmarks,vaultArt,shrineArt,visualFill,vaultBanner } from './landmarks'
 
 export type CellState = 'new' | 'reused' | 'unavailable' | 'pending' | 'shared' | 'single'
 export type Overlay = { states: readonly CellState[]; selected: number | null }
@@ -26,6 +26,8 @@ export class Island extends Phaser.Scene {
   private keeperPosition={...keeperStart}
   private direction=0
   private vaultGfx?: Phaser.GameObjects.Graphics[]
+  private vaultDecor: Record<'copy'|'smart',{setAlpha(value:number):unknown}[]>={copy:[],smart:[]}
+  private inactiveVault: 'copy'|'smart'|null=null
   private usage=[0,0,160]
   private sky?: Phaser.GameObjects.Graphics
   private clock=0
@@ -99,8 +101,23 @@ export class Island extends Phaser.Scene {
     this.textures.addCanvas('copy-landmark',vaultArt(false))
     this.textures.addCanvas('smart-landmark',vaultArt(true))
     this.textures.addCanvas('shrine-landmark',shrineArt())
+    this.textures.addCanvas('copy-banner',vaultBanner(false))
+    this.textures.addCanvas('smart-banner',vaultBanner(true))
     for (const [kind,p] of Object.entries(landmarks)) {
-      this.add.image(p.x,p.y,kind+'-landmark').setOrigin(.5,.92).setDepth(p.y)
+      const building=this.add.image(p.x,p.y,kind+'-landmark').setOrigin(.5,.92).setDepth(p.y)
+      if (kind==='copy'||kind==='smart') this.vaultDecor[kind].push(building)
+    }
+    for (const kind of ['copy','smart'] as const) {
+      const p=landmarks[kind]
+      const smart=kind==='smart'
+      const banner=this.add.image(p.x+(smart?20:-23),p.y-4,kind+'-banner').setOrigin(.5,1).setDepth(p.y-1)
+      const sign=this.add.graphics().setDepth(p.y+1)
+      sign.fillStyle(smart?0x264e57:0x5b382b,1).fillRect(p.x-18,p.y+1,36,8)
+      sign.fillStyle(smart?0xb9e4d2:0xf7d498,1).fillRect(p.x-17,p.y+2,34,5)
+      const label=this.add.text(p.x,p.y+4.5,smart?'Smart Vault':'Copy Vault',{
+        fontFamily:'system-ui',fontSize:'16px',fontStyle:'bold',color:smart?'#204a50':'#5b3428',
+      }).setOrigin(.5).setScale(.3).setDepth(p.y+2)
+      this.vaultDecor[kind].push(banner,sign,label)
     }
     this.vaultGfx=[landmarks.copy,landmarks.smart].map(p=>this.add.graphics().setDepth(p.y+.1))
     this.paintVaults()
@@ -180,6 +197,10 @@ export class Island extends Phaser.Scene {
     this.usage=[copy,smart,capacity]
     this.paintVaults()
   }
+  setInactiveVault(kind:'copy'|'smart'|null) {
+    this.inactiveVault=kind
+    this.paintVaults()
+  }
   resetKeeper() {
     this.keeperPosition={...keeperStart}
     this.clock=0
@@ -188,6 +209,9 @@ export class Island extends Phaser.Scene {
     delete this.game.canvas.dataset.visualDay
   }
   private paintVaults() {
+    for (const kind of ['copy','smart'] as const) {
+      for (const object of this.vaultDecor[kind]) object.setAlpha(this.inactiveVault===kind?.32:1)
+    }
     this.vaultGfx?.forEach((g,index)=>{
       const p=index?landmarks.smart:landmarks.copy
       const levels=Math.ceil(visualFill(this.usage[index],this.usage[2])*7)
@@ -230,7 +254,7 @@ export class Island extends Phaser.Scene {
       [58,104,Item.Pine,0,.68],[89,76,Item.Tree,0,.75],[107,59,Item.Pine,0,.71],
       [153,52,Item.Pine,0,.61],[181,77,Item.Tree,0,.94],[207,61,Item.Pine,0,.62],
       [250,58,Item.Pine,0,.55],[286,67,Item.Pine,0,.62],[316,70,Item.Tree,0,.77],
-      [390,96,Item.Pine,0,.76],[397,121,Item.Tree,2,.59],[327,111,Item.Beacon,0,.85],
+      [390,96,Item.Pine,0,.76],[397,121,Item.Tree,2,.59],[328,123,Item.Beacon,0,.72],
       [61,154,Item.Fence,0,.72],[106,164,Item.Fence,0,1],[128,164,Item.Fence,0,.66],
       [176,188,Item.Rock,0,.85],[239,181,Item.Flowers,2,.72],[350,176,Item.Flowers,0,.72],
       [71,111,Item.Flowers,1,.63],[216,148,Item.Flowers,0,.68],[303,143,Item.Flowers,1,.72],
@@ -421,6 +445,23 @@ export class Island extends Phaser.Scene {
     for (let i=0;i<6;i++) {
       const drift=(second*1.4+i/6)%1
       this.shimmer.fillStyle(0xcefaeb,(1-drift)*.78).fillRect(224+i*2,68+Math.floor(drift*14),1,2)
+    }
+    const waterGlints=[[218,86],[232,88],[267,148],[279,163],[258,186],[306,203],
+      [47,187],[83,208],[139,222],[241,217],[381,210],[394,43],[260,94],[11,158]]
+    waterGlints.forEach(([x,y],index)=>{
+      const phase=(second*.8+index*.37)%1
+      const brightness=Math.sin(phase*Math.PI)**4
+      const offset=Math.floor(phase*8)
+      this.shimmer.fillStyle(0xa3fff0,brightness*.66)
+        .fillRect(x+offset,y,2+index%4,1).fillRect(x+offset+2,y+1,2,1)
+    })
+    const shrine=landmarks.shrine
+    const aura=.35+Math.sin(second*2.4)*.14
+    this.shimmer.lineStyle(1,0x7af3ed,aura).strokeEllipse(shrine.x,shrine.y-16,28,9)
+    for(let index=0;index<4;index++) {
+      const angle=second*1.4+index*Math.PI/2
+      this.shimmer.fillStyle(0xdbfff6,.8).fillRect(Math.round(shrine.x+Math.cos(angle)*14),
+        Math.round(shrine.y-16+Math.sin(angle)*4),1,1)
     }
   }
 }
