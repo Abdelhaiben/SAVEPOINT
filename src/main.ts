@@ -8,6 +8,7 @@ import { resultsMarkup, vaultCard, vaultNames, type Recovery } from './vault-ui'
 import { SessionStore, validateSession, type Session } from './persistence'
 import { SnapshotTimeline } from './timeline'
 import { IslandAudio } from './audio'
+import { landmarks } from './landmarks'
 import {
   BLOCK_BYTES, DEFAULT_CAPACITY, Ground, Item, SIDE, TILE_COUNT, capacities,
   decodeWorld, editTile, encodeWorld, guidedChange, peacefulIsland, scenarioNames, stormDamage,
@@ -51,6 +52,19 @@ get('hud').innerHTML = `
       <button class="wood utility" id="pause" type="button" aria-label="Pause and settings" title="Pause and settings">${picture(icons.pause)}</button>
     </div>
   </header>
+  <div class="clock wood" id="clock" role="group" aria-label="Day speed">
+    <button type="button" data-speed="0" aria-label="Pause day">Ⅱ</button>
+    <button type="button" data-speed="1" aria-pressed="true">1×</button>
+    <button type="button" data-speed="2">2×</button>
+    <button type="button" data-speed="4">4×</button>
+    <button type="button" id="next-day">Next Day</button>
+  </div>
+  <section class="observatory parchment" id="observatory" aria-label="Storage Observatory">
+    <div class="observatory-title"><h2>Storage Observatory</h2>
+      <button type="button" id="open-flow" aria-controls="shrine-flow" aria-expanded="false">Memory Flow</button></div>
+    <div id="observatory-meters"></div>
+    <div id="shrine-flow" hidden></div>
+  </section>
   <section class="objective parchment" id="objective" aria-label="Current objective">
     <p id="goal"></p><div class="objective-actions"><button id="guide" type="button"></button>
       <button id="storm" type="button" hidden>Call the storm</button>
@@ -72,8 +86,13 @@ get('hud').innerHTML = `
       <button type="button" id="drawer-toggle" aria-controls="drawer-content" aria-expanded="true"
         aria-label="Collapse storage drawer">−</button>
     </div>
+    <nav class="xray-nav" aria-label="Storage X-Ray sections">
+      <button type="button" data-section="xray-block" aria-pressed="true">Block</button>
+      <button type="button" data-section="xray-history" aria-pressed="false">Snapshots</button>
+      <button type="button" data-section="vaults" aria-pressed="false">Vaults</button>
+    </nav>
     <div id="drawer-content">
-    <div id="snapshot-timeline" aria-label="Snapshot timeline"></div>
+    <div id="xray-block">
     <div class="timeline-line">
       <label for="history">Block map</label>
       <select id="history"></select>
@@ -96,6 +115,10 @@ get('hud').innerHTML = `
         '<option value="'+i+'">'+String(i+1).padStart(2,'0')+'</option>').join('')}</select>
       <p id="inspect" aria-live="polite">Select a numbered cell on the island.</p>
     </div>
+    </div>
+    <details id="xray-history" open><summary>Snapshot timeline</summary>
+      <div id="snapshot-timeline" aria-label="Snapshot timeline"></div>
+    </details>
     <div id="vaults"></div>
     <div id="memory-ledger" aria-label="Memory flow"></div>
     <details id="physical"><summary>Smart Vault blocks</summary>
@@ -142,6 +165,7 @@ get('hud').innerHTML = `
 `
 
 let world = peacefulIsland()
+let visualDay=0
 let storage = new IslandStorage(DEFAULT_CAPACITY)
 let scenario: Scenario = 'peaceful'
 let reclaimed: Partial<Record<VaultKind,number>> = {}
@@ -167,13 +191,15 @@ const attempts: Attempt[] = []
 
 const island = new Island(usePlot)
 island.setWorld(world)
-new Phaser.Game({
+const game=new Phaser.Game({
   type: Phaser.AUTO, parent: 'island', pixelArt: true, roundPixels: true,
   backgroundColor: '#1b7884', banner: false, autoFocus: false,
   scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
   input: { keyboard: false, activePointers: 1 },
   scene: island,
 })
+
+game.events.on('visual-day',(day:number)=>{visualDay=day;paintDay()})
 
 const notify = (message: string) => {
   const toast=get('toast')
@@ -242,7 +268,8 @@ async function loadWorkingHashes() {
 
 function updateObjective() {
   const count=attempts.length
-  get('day').textContent='Day '+String(1+Math.min(count,2)+Number(stormCalled)).padStart(2,'0')
+  paintDay()
+  paintObservatory()
   get('scenario-name').textContent=scenarioNames[scenario]
   get('xray-scenario').textContent=scenarioNames[scenario]+' • block view'
   const goal=get('goal')
@@ -395,10 +422,14 @@ function paintInspection(hashes: readonly string[], states: readonly CellState[]
     + (hash ? ' · '+states[id]+' · '+references+' Smart Vault '+(references===1?'reference':'references')
         +' · SHA-256 '+hash.slice(0,12)+'…'
       : hashError ? ' · Block hash unavailable.' : ' · Reading block hash…')
+  inspect.textContent+=' · Block '+String(id+1).padStart(2,'0')
 }
 
 function toggleXray(force = !xray) {
   xray=force
+  island.setInspection(xray)
+  get('observatory').hidden=xray
+  get('clock').hidden=xray
   get('drawer').hidden=!xray
   get('toolbelt').hidden=xray
   get('objective').hidden=xray
@@ -415,6 +446,7 @@ get('drawer-toggle').addEventListener('click',()=>collapseDrawer(!get('drawer-co
 function collapseDrawer(collapsed: boolean) {
   const control=get('drawer-toggle')
   get('drawer-content').hidden=collapsed
+  get('drawer').querySelector<HTMLElement>('.xray-nav')!.hidden=collapsed
   get('drawer').classList.toggle('collapsed',collapsed)
   control.setAttribute('aria-expanded',String(!collapsed))
   control.setAttribute('aria-label',collapsed?'Expand storage drawer':'Collapse storage drawer')
@@ -436,11 +468,20 @@ get('toolbelt').addEventListener('click',event=>{
 window.addEventListener('keydown',event=>{
   if (document.querySelector('dialog[open]')) return
   if (event.key==='Escape'&&xray) { toggleXray(false); get('xray').focus() }
-  if (event.target instanceof HTMLSelectElement || event.repeat) return
+  if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return
+  const key=event.key.toLowerCase()
+  if (!xray&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&/^(w|a|s|d|arrow(up|down|left|right))$/.test(key)) {
+    event.preventDefault()
+    island.setKey(key,true)
+  }
+  if (event.repeat) return
   const choice=tools[Number(event.key)-1]
   if (choice && !xray) chooseTool(choice.name)
   if (event.key.toLowerCase()==='x' && !event.ctrlKey && !event.metaKey && !get<HTMLButtonElement>('xray').disabled) toggleXray()
 })
+
+window.addEventListener('keyup',event=>island.setKey(event.key.toLowerCase(),false))
+window.addEventListener('blur',()=>island.clearKeys())
 
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 const reduceMotion=get<HTMLInputElement>('motion-choice')
@@ -466,25 +507,33 @@ function sparkle(x: number, y: number) {
 function sendCrystals(attempt: Attempt, only?: VaultKind) {
   if (reduced()) return
   for (const [kind,result] of [['copy',attempt.copy],['smart',attempt.smart]] as const) {
-    if ((only&&kind!==only)||!result.accepted||!result.needed) continue
-    const anchor=xray?document.querySelector('.vault.'+kind+' .vault-head'):null
-    const vault=anchor?.getBoundingClientRect()
-    const drawer=get('drawer').getBoundingClientRect()
-    const visible=vault&&vault.top>=drawer.top&&vault.bottom<=drawer.bottom
-    const target=visible?vault:get('save').getBoundingClientRect()
+    if (only&&kind!==only) continue
+    const p=landmarks[kind]
+    const target=island.worldScreenPosition(p.x,p.y-10)
+    if (!result.accepted||result.reused) {
+      const tag=document.createElement('span')
+      tag.className='flow-tag '+(result.accepted?'reuse':'blocked')
+      tag.textContent=result.accepted?result.reused+' reused':'Blocked'
+      tag.style.left=target.x+'px'
+      tag.style.top=(target.y-20)+'px'
+      get('effects').append(tag)
+      void tag.animate([{opacity:0,transform:'translate(-50%, 0)'},{opacity:1,offset:.25},
+        {opacity:0,transform:'translate(-50%, -18px)'}],{duration:1100}).finished.then(()=>tag.remove())
+    }
+    if (!result.accepted||!result.needed) continue
     const sources=result.hashes.map((_,id)=>id).filter(id=>!result.presentBefore[id])
     const batchSize=Math.ceil(sources.length/8)
-    sources.filter((_,i)=>i%batchSize===0).forEach((id,i)=>{
+    sources.filter((_,i)=>i%batchSize===0).forEach((_,i)=>{
       const particle=document.createElement('i')
       particle.className='crystal '+kind
       const count=Math.min(batchSize,sources.length-i*batchSize)
       particle.dataset.count=count>1?'×'+count:''
-      const {x,y}=island.tileScreenPosition(id)
+      const shrine=island.worldScreenPosition(landmarks.shrine.x,landmarks.shrine.y-20)
+      const x=shrine.x+i*3,y=shrine.y+i%2*6
       particle.style.left=x+'px'
       particle.style.top=y+'px'
       get('effects').append(particle)
-      const lane=kind==='copy'?.25:.75
-      const dx=target.left+target.width*lane-x,dy=target.top+target.height*.5-y
+      const dx=target.x-x,dy=target.y-y
       const fly=particle.animate([{transform:'translate(0,0) rotate(45deg)',opacity:0},
         {transform:'translate('+dx*.13+'px,'+(dy*.2-22)+'px) rotate(45deg)',opacity:1,offset:.25},
         {transform:'translate('+dx+'px,'+dy+'px) rotate(45deg)',opacity:.15}],
@@ -493,6 +542,58 @@ function sendCrystals(attempt: Attempt, only?: VaultKind) {
     })
   }
 }
+
+function paintDay() {
+  get('day').textContent='Day '+String(1+Math.min(attempts.length,2)+Number(stormCalled)+visualDay).padStart(2,'0')
+}
+
+function paintObservatory() {
+  const latest=attempts.at(-1)
+  island.setVaultUsage(storage.copy.used,storage.smart.used,storage.copy.capacity)
+  get('observatory-meters').innerHTML=(['copy','smart'] as const).map(kind=>{
+    const vault=storage[kind]
+    const finite=Number.isFinite(vault.capacity)
+    const result=latest?.[kind]
+    const value=vault.used+' / '+(finite?vault.capacity:'∞')
+    const path=result?result.accepted?result.needed+' new · '+result.reused+' reused':
+      'Blocked · '+result.needed+' needed':'Awaiting a save'
+    return `<section class="observatory-meter ${kind}" aria-label="${vaultNames[kind]} usage">
+      <div><b>${vaultNames[kind]}</b><strong>${value} blocks</strong></div>
+      <progress value="${vault.used}" max="${finite?vault.capacity:Math.max(64,vault.used)}" aria-label="${vaultNames[kind]} live used blocks"></progress>
+      <small>${finite?vault.free+' free':'Unlimited'} · ${vault.points.map(point=>point.id).join(', ')||'No memories'}</small>
+      <small>${path}</small></section>`
+  }).join('')
+  get('shrine-flow').innerHTML=latest?(['copy','smart'] as const).map(kind=>{
+    const result=latest[kind]
+    return '<p class="'+kind+'"><b>Save Shrine → '+vaultNames[kind]+'</b><span>'
+      +(result.accepted?result.needed+' stored · '+result.reused+' reused':'Blocked · '+result.freeBefore+' free')+'</span></p>'
+  }).join(''):'<p>Save the island to send memories from the shrine.</p>'
+}
+
+get('drawer').addEventListener('click',event=>{
+  const button=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-section]')
+  if (!button?.dataset.section) return
+  const anchor=get(button.dataset.section)
+  const drawer=get('drawer')
+  if (anchor instanceof HTMLDetailsElement) anchor.open=true
+  const tabs=drawer.querySelector<HTMLElement>('.xray-nav')!
+  drawer.scrollTop+=anchor.getBoundingClientRect().top-drawer.getBoundingClientRect().top-tabs.offsetHeight-12
+  for(const nav of drawer.querySelectorAll('[data-section]')) nav.setAttribute('aria-pressed',String(nav===button))
+})
+get('clock').addEventListener('click',event=>{
+  const button=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-speed]')
+  if (!button) return
+  island.setSpeed(Number(button.dataset.speed))
+  for(const control of get('clock').querySelectorAll('[data-speed]')) control.setAttribute('aria-pressed',String(control===button))
+})
+get('next-day').addEventListener('click',()=>island.nextDay())
+get('open-flow').addEventListener('click',()=>{
+  const flow=get('shrine-flow')
+  flow.hidden=!flow.hidden
+  get('open-flow').setAttribute('aria-expanded',String(!flow.hidden))
+  const latest=attempts.at(-1)
+  if (!flow.hidden&&latest) sendCrystals(latest)
+})
 
 function paintMemoryLedger(attempt: Attempt | undefined) {
   const ledger=get('memory-ledger')
@@ -507,6 +608,9 @@ function paintMemoryLedger(attempt: Attempt | undefined) {
   ledger.innerHTML='<h3>Memory '+attempt.id+' flow</h3>'+rows.join('')
 }
 
+for(const dialog of document.querySelectorAll('dialog')) {
+  dialog.addEventListener('toggle',()=>island.pauseScene(Boolean(document.querySelector('dialog[open]'))))
+}
 const menu=get<HTMLDialogElement>('menu-dialog')
 const confirmDialog=get<HTMLDialogElement>('confirm-dialog')
 const report=get<HTMLDialogElement>('results-dialog')
@@ -547,7 +651,8 @@ get('vaults').addEventListener('click',event=>{
 
 function deleteMemory(kind: VaultKind, id: string) {
   if (!storage[kind].points.some(point=>point.id===id)) return
-  const anchor=document.querySelector('.vault.'+kind+' .vault-bands')?.getBoundingClientRect()
+  const p=landmarks[kind]
+  const anchor=island.worldScreenPosition(p.x,p.y-12)
   const freed=storage[kind].delete(id)
   reclaimed[kind]=freed
   queueSessionWrite()
@@ -603,6 +708,7 @@ async function restoreMemory(kind: VaultKind, id: string) {
     queueSessionWrite()
     get('effects').replaceChildren()
     island.showRecovery()
+    sendRecovery(kind)
     playCue('recover')
     notify('Memory '+id+' restored from '+vaultNames[kind]+' · SHA-256 verified.')
     get('xray').focus()
@@ -704,6 +810,8 @@ function resetScenario(next: Scenario, capacity: number) {
   toggleXray(false)
   collapseDrawer(false)
   island.resetWeather()
+  island.resetKeeper()
+  visualDay=0
   get('effects').replaceChildren()
   chooseTool('select')
   changedWorld()
@@ -717,14 +825,33 @@ function resetScenario(next: Scenario, capacity: number) {
   get('save').focus()
 }
 
-function scatterFreed(kind: VaultKind, count: number, meter: DOMRect) {
+function sendRecovery(kind:VaultKind) {
+  if(reduced()) return
+  const p=landmarks[kind]
+  const origin=island.worldScreenPosition(p.x,p.y-14)
+  for(const [index,id] of [18,27,38,51].entries()) {
+    const target=island.tileScreenPosition(id)
+    const crystal=document.createElement('i')
+    crystal.className='crystal '+kind
+    crystal.style.left=origin.x+'px'
+    crystal.style.top=origin.y+'px'
+    get('effects').append(crystal)
+    void crystal.animate([{opacity:0,transform:'rotate(45deg)'},
+      {opacity:1,offset:.22},{opacity:0,transform:`translate(${target.x-origin.x}px,${target.y-origin.y}px) rotate(45deg)`}],
+      {duration:620,delay:index*70,fill:'backwards'}).finished.then(()=>crystal.remove())
+  }
+}
+
+function scatterFreed(kind: VaultKind, count: number, origin: {x:number;y:number}) {
   if (reduced()) return
   const batches=Math.min(9,count)
   for (let i=0;i<batches;i++) {
     const crystal=document.createElement('i')
     crystal.className='crystal '+kind
-    crystal.style.left=(meter.left+(i+1)*meter.width/(batches+1))+'px'
-    crystal.style.top=meter.top+'px'
+    crystal.style.left=(origin.x-16+i*4)+'px'
+    crystal.style.top=origin.y+'px'
+    const amount=Math.floor(count/batches)+Number(i<count%batches)
+    crystal.dataset.count=amount>1?'×'+amount:''
     get('effects').append(crystal)
     const fade=crystal.animate([{transform:'rotate(45deg)',opacity:1},
       {transform:'translateY(20px) rotate(75deg) scale(.2)',opacity:0}],{duration:400,delay:i*24,fill:'backwards'})

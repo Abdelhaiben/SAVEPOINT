@@ -68,3 +68,20 @@ Run `npm ci` and `npm run dev` from this folder. The game opens directly on Peac
 
 - Local storage belongs to the browser origin. Clearing site data removes the session, and a different origin opens its own session. Wait for the Pause menu's local save confirmation before closing a tab following an edit. Browser storage restrictions can leave a session temporary.
 - [Static hosting ZIP](release/SAVEPOINT-v0.1.0-web.zip) and [local setup and hosting instructions](README.md). The optional character and physical vault props remain a separate visual expansion. Publication and testing the final hosted embed are pending.
+
+## Milestone 4A — Keeper and Storage Observatory
+
+- The Keeper uses an original 64 × 96 transparent atlas with 16 × 24 frames in south, west, east and north rows. Idle and walk poses share the (8, 22) pivot. WASD and arrow movement uses feet sorting, terrain and building collision, and a bridge corridor. The original orange pouch prop was removed.
+- The Copy Vault, Smart Vault and Save Shrine use original pixel art in the same scene. The two vault windows follow actual utilization. Memory Flow sends grouped crystals from the shrine to the vaults for newly stored blocks, labels reuse and rejection, and renders only actually reclaimed blocks on deletion. Recovery sends a visual pulse back from the chosen vault.
+- The Storage Observatory shows actual usage, free space, retained memories and the latest receipt. The expanded flow can be reopened. X-Ray keeps the same grid, separates historical reuse from live references, and adds persistent Block, Snapshots and Vaults navigation. In portrait the map sits above a scrollable bottom inspector.
+- Pause, 1×, 2×, 4× and Next Day act on the visual clock. Keeper movement, landmarks, clock and effects are presentation state. The 1,024-byte payload, SHA-256, IndexedDB, capacity rules and storage engine remain the milestone 3 implementation.
+
+### 4A scope and limits
+
+Keeper movement is keyboard-only. Touch editing and inspection remain available. Keeper position and visual day reset with the scene session. Navigation models terrain, the bridge and major building footprints. Unlimited vaults use a relative physical fill and keep literal counts in the Observatory. Story Mode, Sandbox Mode, narration and deployment are pending.
+
+### 4A verification
+
+- `npm test` passed 20 tests. `npm run build` passed with Vite's existing large-chunk warning. `npm run test:browser` passed all 10 Edge checks, including movement, exact serialized bytes, collision, real vault meters, rejection, reclamation, mobile X-Ray selection and visual day changes without a save.
+- Inspected [1280×720 gameplay](screenshots/milestone-4a/gameplay-1280x720.png) and [X-Ray](screenshots/milestone-4a/xray-1280x720.png), [1440×900 Memory Flow](screenshots/milestone-4a/gameplay-observatory-1440x900.png), and [390×844 touch X-Ray](screenshots/milestone-4a/xray-touch-390x844.png).
+- The milestone 3 baseline is checkpoint `7aa4051`. The original screenshot versions are in that checkpoint. The browser suite also refreshed earlier working-copy captures, which are outside the 4A checkpoint.

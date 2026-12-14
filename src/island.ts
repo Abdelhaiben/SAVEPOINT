@@ -4,6 +4,8 @@ import { canvas, oval, random } from './pixel'
 import { CELL_H, CELL_W, cellAt, cellOrigin, center, cloud, GRID_LEFT, GRID_TOP, ocean, propPose, terrain, WORLD_H, WORLD_W } from './terrain'
 import { editTile, Ground, Item, SIDE, TILE_COUNT, type Tile, type Tool } from './world'
 import { IslandWeather, seasonalArt } from './weather'
+import { keeperStart,walkStep } from './keeper'
+import { landmarks,vaultArt,shrineArt,visualFill } from './landmarks'
 
 export type CellState = 'new' | 'reused' | 'unavailable' | 'pending' | 'shared' | 'single'
 export type Overlay = { states: readonly CellState[]; selected: number | null }
@@ -20,6 +22,18 @@ export class Island extends Phaser.Scene {
   private seasonal!: Phaser.GameObjects.Group
   private weather!: IslandWeather
   private savedScars: readonly number[] = []
+  private keeper!: Phaser.GameObjects.Sprite
+  private keeperPosition={...keeperStart}
+  private direction=0
+  private vaultGfx?: Phaser.GameObjects.Graphics[]
+  private usage=[0,0,160]
+  private sky?: Phaser.GameObjects.Graphics
+  private clock=0
+  private speed=1
+  private day=0
+  private paused=false
+  private held=new Set<string>()
+  private mobileXray=false
   private props = new Map<number, Phaser.GameObjects.Image>()
   private ghost!: Phaser.GameObjects.Image
   private fadedProp?: Phaser.GameObjects.Image
@@ -42,6 +56,7 @@ export class Island extends Phaser.Scene {
   }
 
   preload() {
+    this.load.spritesheet('keeper',import.meta.env.BASE_URL+'art/characters/player.png',{frameWidth:16,frameHeight:24})
     this.load.spritesheet('tiny-town', import.meta.env.BASE_URL + 'art/tiny-town.png', { frameWidth: 16, frameHeight: 16 })
   }
 
@@ -81,6 +96,18 @@ export class Island extends Phaser.Scene {
       x: 45 + rand()*342, y: 58 + rand()*126, phase: rand()*Math.PI*2,
     }))
     this.scatterProps()
+    this.textures.addCanvas('copy-landmark',vaultArt(false))
+    this.textures.addCanvas('smart-landmark',vaultArt(true))
+    this.textures.addCanvas('shrine-landmark',shrineArt())
+    for (const [kind,p] of Object.entries(landmarks)) {
+      this.add.image(p.x,p.y,kind+'-landmark').setOrigin(.5,.92).setDepth(p.y)
+    }
+    this.vaultGfx=[landmarks.copy,landmarks.smart].map(p=>this.add.graphics().setDepth(p.y+.1))
+    this.paintVaults()
+    this.keeper=this.add.sprite(keeperStart.x,keeperStart.y,'keeper').setOrigin(.5,22/24).setDepth(keeperStart.y)
+    for(let row=0;row<4;row++) this.anims.create({key:'keeper-walk-'+row,
+      frames:[1,2,3,2].map(frame=>({key:'keeper',frame:row*4+frame})),frameRate:8,repeat:-1})
+    this.sky=this.add.graphics().setDepth(244)
     this.laidOut = true
     this.layout()
     this.drawTiles()
@@ -119,7 +146,9 @@ export class Island extends Phaser.Scene {
     const {width,height}=this.scale.gameSize
     const fit = Math.min(width/(WORLD_W-2),(height-20)/(WORLD_H-13))
     const zoom = fit >= 1 ? Math.floor(fit) : Math.max(.25,fit)
-    this.cameras.main.setZoom(zoom).centerOn(WORLD_W/2,WORLD_H/2+1)
+    const shift=this.mobileXray&&width<=590?Math.min(110,height*.13)/zoom:0
+    this.cameras.main.setZoom(zoom).centerOn(WORLD_W/2,WORLD_H/2+1+shift)
+    this.labels.forEach(label=>label.setScale(width<=590?.48:1/3))
     this.sea.setPosition(width/2,height/2)
     this.sea.setSize(Math.ceil(width/zoom)+4,Math.ceil(height/zoom)+4)
   }
@@ -132,6 +161,44 @@ export class Island extends Phaser.Scene {
   setOverlay(overlay: Overlay | null) {
     this.overlay=overlay
     if (this.laidOut) { this.paintOverlay(); this.paintHover() }
+  }
+
+  setInspection(active:boolean) {
+    this.mobileXray=active
+    this.held.clear()
+    if (this.laidOut) this.layout()
+  }
+  setKey(key:string,down:boolean) {
+    if (down) this.held.add(key)
+    else this.held.delete(key)
+  }
+  clearKeys() { this.held.clear() }
+  pauseScene(paused:boolean) { this.paused=paused;this.clearKeys() }
+  setSpeed(speed:number) { this.speed=speed }
+  nextDay() { this.clock=(Math.floor(this.clock/48000)+1)*48000 }
+  setVaultUsage(copy:number,smart:number,capacity:number) {
+    this.usage=[copy,smart,capacity]
+    this.paintVaults()
+  }
+  resetKeeper() {
+    this.keeperPosition={...keeperStart}
+    this.clock=0
+    this.day=0
+    this.direction=0
+    delete this.game.canvas.dataset.visualDay
+  }
+  private paintVaults() {
+    this.vaultGfx?.forEach((g,index)=>{
+      const p=index?landmarks.smart:landmarks.copy
+      const levels=Math.ceil(visualFill(this.usage[index],this.usage[2])*7)
+      g.clear()
+      for(let j=0;j<levels;j++) {
+        const x=p.x+[-7,0,7,-4,4,0,7][j], y=p.y-8-Math.floor(j/3)*5
+        g.fillStyle(index?0x258ba7:0xbb713c,1).fillRect(x-2,y-5,5,6)
+        g.fillStyle(index?0x7be8ec:0xffc962,1).fillTriangle(x-2,y-5,x,y-8,x+3,y-5)
+        g.fillRect(x,y-5,2,4)
+      }
+    })
   }
 
   setTool(tool: Tool) {
@@ -172,7 +239,7 @@ export class Island extends Phaser.Scene {
     props.forEach(([x,y,item,variant,scale]) => this.add.image(x,y,this.texture(item,variant))
       .setOrigin(.5,.9).setScale(scale).setDepth(y-1))
     const small: [number,number,number][]=[
-      [59,138,29],[81,139,29],[124,113,130],[173,112,130],[176,117,94],[354,165,83],
+      [59,138,29],[81,139,29],[124,113,130],[173,112,130],[354,165,83],
       [394,142,130],[324,157,29],
     ]
     small.forEach(([x,y,frame]) => this.add.image(x,y,'tiny-town',frame).setOrigin(.5,.88).setScale(.75).setDepth(y))
@@ -227,7 +294,7 @@ export class Island extends Phaser.Scene {
           .lineBetween(right-4,top+4,right-8,top+8)
       }
     }
-    this.cells.fillStyle(0xa5d4db,.45)
+    this.cells.fillStyle(0xa5d4db,this.scale.width<=590?.6:.45)
     for (let index=0;index<=SIDE;index++) {
       this.cells.fillRect(GRID_LEFT+index*CELL_W,GRID_TOP,1,SIDE*CELL_H+1)
       this.cells.fillRect(GRID_LEFT,GRID_TOP+index*CELL_H,SIDE*CELL_W+1,1)
@@ -293,19 +360,53 @@ export class Island extends Phaser.Scene {
 
   tileScreenPosition(id: number) {
     const [x,y] = center(id)
+    return this.worldScreenPosition(x,y)
+  }
+
+  worldScreenPosition(x:number,y:number) {
     const camera = this.cameras.main
     return { x:(x-camera.midPoint.x)*camera.zoom+camera.width/2,
       y:(y-camera.midPoint.y)*camera.zoom+camera.height/2 }
   }
 
-  update(time: number) {
+  update(time: number,delta:number) {
     if (!this.laidOut) return
+    const active=!this.paused&&!this.overlay
+    if (active&&this.motion) this.clock+=Math.min(delta,50)*this.speed
+    const cycle=this.clock%48000/48000
+    const newDay=Math.floor(this.clock/48000)
+    const canvas=this.game.canvas
+    if (newDay!==this.day||!canvas.dataset.visualDay) {
+      this.day=newDay
+      canvas.dataset.visualDay=String(newDay+1)
+      this.game.events.emit('visual-day',newDay)
+    }
+    const night=Math.max(0,-Math.cos(cycle*Math.PI*2))*.39
+    this.sky?.clear()
+    const camera=this.cameras.main
+    if(night&&!this.overlay) {
+      const w=camera.width/camera.zoom,h=camera.height/camera.zoom
+      this.sky?.fillStyle(0x202049,night).fillRect(camera.midPoint.x-w/2,camera.midPoint.y-h/2,w,h)
+    }
+    const any=(...keys:string[])=>keys.some(key=>this.held.has(key))
+    const dx=Number(any('d','arrowright'))-Number(any('a','arrowleft'))
+    const dy=Number(any('s','arrowdown'))-Number(any('w','arrowup'))
+    const previous=this.keeperPosition
+    if(active) this.keeperPosition=walkStep(this.tiles,previous,dx,dy,delta)
+    const {x,y}=this.keeperPosition
+    if(active&&(dx||dy)) this.direction=dx<0?1:dx>0?2:dy<0?3:0
+    const walking=x!==previous.x||y!==previous.y
+    if(walking&&this.motion) this.keeper.play('keeper-walk-'+this.direction,true)
+    else this.keeper.stop().setFrame(this.direction*4)
+    const breath=active&&!walking&&this.motion&&Math.floor(this.clock/520)%5===3?1:0
+    this.keeper.setPosition(Math.round(x),Math.round(y)-breath).setDepth(y+.05)
+    canvas.dataset.keeper=String(Math.round(x))+','+String(Math.round(y))
     this.weather.paint(time,this.cameras.main,this.motion,Boolean(this.overlay))
     this.shimmer.clear()
     if (!this.motion || this.overlay) return
-    this.sea.tilePositionX=Math.floor(time/430)
-    this.sea.tilePositionY=Math.floor(time/780)
-    const second=time/1000
+    this.sea.tilePositionX=Math.floor(this.clock/430)
+    this.sea.tilePositionY=Math.floor(this.clock/780)
+    const second=this.clock/1000
     this.sparks.forEach(({x,y,phase})=>{
       const light=Math.sin(second*1.05+phase)
       if (light>.38) this.shimmer.fillStyle(0xfde3a0,light*.72).fillRect(
