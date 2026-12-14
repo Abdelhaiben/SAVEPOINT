@@ -1,6 +1,7 @@
 import { describe,expect,it } from 'vitest'
 import { IslandStorage,historyFootprint,matchedHistory,prepareWorld,sha256 } from '../src/storage'
 import { validateSession,type Session } from '../src/persistence'
+import { saveTips } from '../src/guardian'
 import { encodeWorld,guidedChange,peacefulIsland,stormDamage,type Scenario } from '../src/world'
 
 function worlds(scenario:Scenario) {
@@ -63,5 +64,12 @@ describe('storage expeditions',()=>{
     expect(loaded.storage.copy.used).toBe(0)
     expect(await loaded.storage.smart.restore('C')).toEqual(bytes[2])
     await expect(validateSession({...envelope,session:{...session,strategy:'comparison'}})).rejects.toThrow('history')
+  })
+
+  it('narrates only active vault receipts and never counts rejected demand as occupied',async()=>{
+    const full=await expedition('peaceful',160,'copy')
+    expect(saveTips(full.attempts[2],'copy')).toBe('Copy Vault has 32 blocks free. Memory C needs 64.')
+    const paired=await expedition('peaceful',160,'comparison')
+    expect(saveTips(paired.attempts[2],'comparison')).toContain('Smart Vault stored 4 blocks and reused 60.')
   })
 })

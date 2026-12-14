@@ -100,3 +100,13 @@ Keeper movement is keyboard-only. Touch editing and inspection remain available.
 - The opt-in Comparison demo starts paused, supports play, pause, step, speed and stop, and ends after attempt C for a player decision. The ordinary day controls remain independent.
 - `npm test` passed 23 tests. `npm run build` passed with the existing Vite large-bundle warning. `npm run test:browser` passed all 13 Edge tests. The suite checked Full Backup restoring B with four uncovered plots, Peaceful Comparison at 128 Copy and 72 Smart, and Incremental Sandbox persisting across reload and allowing an early storm.
 - Captures include [strategy selection](screenshots/milestone-4b/journey-1280.png), [portrait selection](screenshots/milestone-4b/journey-390.png), [Comparison at C](screenshots/milestone-4b/comparison-390.png), [X-Ray changes](screenshots/milestone-4b/xray-390.png), [storm](screenshots/milestone-4b/storm-1280.png), and [restored island](screenshots/milestone-4b/restored-1280.png).
+- The verified core checkpoint is `d76f7c7`.
+
+## Milestone 4B.2 — Guardian
+
+- Optional Guardian tips use the existing crystal art and a compact parchment panel. Save receipts, edits, X-Ray, reclamation, storm, verified recovery and matched Chaos comparison trigger text. The same cue plays once per active session unless repeated. Settings persist with the session, and new Sandbox runs start with tips off.
+- The subtitles and read-aloud settings are independent. Skip, repeat, and pause controls cancel or replay optional browser speech. Text remains available when speech is blocked or absent. Browser voices vary by installation. No external voice service is required.
+- The release candidate opens directly on the island, with the Adventure menu available from the objective panel. The demo leaves retention and recovery choices to the player after C. Recovery reports compare plots against the pre-storm island. Save-day metadata and recovery day gaps are outside this update.
+- Deployment and hosted browser checks remain pending. The existing release ZIP is preserved.
+- Final `npm test` passed all 24 tests. The production build passed with the existing Vite bundle-size warning, and `npm run test:browser` passed all 14 Edge tests. The browser test verified skips, repeats, saved settings and the calls to browser speech start and cancellation using a stub for the audio output.
+- Inspected the [desktop Guardian](screenshots/milestone-4b/guardian-1280.png), [portrait gameplay](screenshots/milestone-4b/gameplay-390.png) and [portrait Comparison](screenshots/milestone-4b/comparison-390.png) after the final layout pass.

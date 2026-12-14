@@ -3,12 +3,13 @@ import '@fontsource/pixelify-sans/700.css'
 import './style.css'
 import { hudVine, icon, sprite } from './art'
 import { Island, type CellState } from './island'
-import { IslandStorage, prepareWorld, strategyNames, type Attempt, type VaultKind, type Strategy, type Experience } from './storage'
+import { IslandStorage, matchedHistory, prepareWorld, strategyNames, type Attempt, type VaultKind, type Strategy, type Experience } from './storage'
 import { resultsMarkup, vaultCard, vaultNames, type Recovery } from './vault-ui'
 import { SessionStore, validateSession, type Session, type CapacityEvent } from './persistence'
 import { SnapshotTimeline } from './timeline'
 import { IslandAudio } from './audio'
 import { landmarks, vaultArt } from './landmarks'
+import { Guardian, defaultGuardian, saveTips, type GuardianSettings } from './guardian'
 import {
   BLOCK_BYTES, DEFAULT_CAPACITY, Ground, Item, SIDE, TILE_COUNT, capacities,
   decodeWorld, editTile, encodeWorld, guidedChange, peacefulIsland, scenarioNames, stormDamage,
@@ -136,6 +137,12 @@ get('hud').innerHTML = `
     <select id="demo-speed" aria-label="Demo speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
     <button type="button" id="demo-stop">Stop demo</button></div>
   </div>
+  <aside id="guardian" class="parchment" aria-label="Guardian of Memories" hidden>
+    <div class="guardian-portrait">${picture(icons.gem)}</div>
+    <div><h2>Guardian of Memories</h2><p id="guardian-caption" aria-live="polite"></p>
+      <div class="guardian-actions"><button type="button" id="guardian-repeat">Repeat tip</button>
+      <button type="button" id="guardian-skip">Skip tip</button></div></div>
+  </aside>
   <dialog class="game-dialog parchment journey" id="journey-dialog" aria-labelledby="journey-title">
     <h2 id="journey-title">The Storage Adventure</h2>
     <p id="journey-current"></p>
@@ -168,7 +175,11 @@ get('hud').innerHTML = `
         '<option value="'+capacity+'">'+(capacity===Infinity?'Unlimited':capacity+' blocks')+'</option>').join('')}</select>
       <label><input id="sound-choice" type="checkbox"> Sound effects</label>
       <label><input id="motion-choice" type="checkbox"> Reduce motion</label>
+      <label><input id="guardian-enabled" type="checkbox"> Guardian tips</label>
+      <label><input id="guardian-subtitles" type="checkbox" checked> Tip subtitles</label>
+      <label><input id="guardian-voice" type="checkbox"> Read tips aloud</label>
     </div>
+    <button id="guardian-last" class="plain-action" type="button">Repeat last tip</button>
     <div class="dialog-actions">
       <button class="wood" id="resume" type="button" autofocus>Resume</button>
       <button class="plain-action" id="menu-results" type="button">Read results</button>
@@ -200,6 +211,8 @@ let experience: Experience='adventure'
 let preStorm: readonly string[]|undefined
 let capacityHistory: CapacityEvent[]=[]
 const demo={active:false,paused:true,running:false,index:0,timer:0,generation:0}
+const guardian=new Guardian(get('guardian'),get('guardian-caption'))
+let guardianSettings:GuardianSettings={...defaultGuardian}
 let reclaimed: Partial<Record<VaultKind,number>> = {}
 let stormCalled = false
 let damaged = false
@@ -345,6 +358,8 @@ function guideRound(fromDemo=false) {
   world=guidedChange(world,scenario,round)
   appliedRound=round
   changedWorld()
+  const differences=world.filter((tile,index)=>tile!==previous[index]).length
+  guardian.cue('edit-'+round,differences+' plots were prepared. Save the island to protect this version.')
   queueSessionWrite()
   updateObjective()
   const edited=world.filter(tile=>tile!==previous[tile.id])
@@ -384,6 +399,7 @@ async function save(fromDemo=false) {
       : accepted===1?'Memory '+id+' saved to '+(event.smart.accepted?'Smart Vault. Copy Vault is full.':'Copy Vault. Smart Vault is full.')
         :'Memory '+id+' needs more room in both vaults.')
     sendCrystals(event)
+    guardian.cue(id==='A'?'baseline':accepted<storage.activeKinds.length?'pressure':'save-'+id,saveTips(event,storage.strategy))
     playCue(accepted?'save':'blocked')
     return true
   } catch {
@@ -505,6 +521,7 @@ function toggleXray(force = !xray) {
   get('xray').setAttribute('aria-pressed',String(xray))
   if (xray) {
     updateXray()
+    guardian.cue('first-xray','Pick a plot to read its 16-byte block. Save history records what happened then. Live references show what is still stored.')
     if (!workingCurrent) void loadWorkingHashes()
   } else island.setOverlay(null)
 }
@@ -658,6 +675,7 @@ get('clock').addEventListener('click',event=>{
   const button=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-speed]')
   if (!button) return
   island.setSpeed(Number(button.dataset.speed))
+  if(button.dataset.speed==='0') guardian.skip()
   for(const control of get('clock').querySelectorAll('[data-speed]')) control.setAttribute('aria-pressed',String(control===button))
 })
 get('next-day').addEventListener('click',()=>island.nextDay())
@@ -746,6 +764,7 @@ function stopDemo(message?:string) {
   demo.active=false
   demo.paused=true
   demo.generation++
+  guardian.skip()
   paintDemo(message)
 }
 function scheduleDemo() {
@@ -776,13 +795,16 @@ async function stepDemo() {
 get('demo-pause').addEventListener('click',()=>{
   if (!demo.active) return
   demo.paused=!demo.paused
+  if(demo.paused) guardian.skip()
   paintDemo()
   scheduleDemo()
 })
 get('demo-step').addEventListener('click',()=>{if(demo.paused)void stepDemo()})
 get('demo-stop').addEventListener('click',()=>{stopDemo();get('demo-tray').hidden=true})
 get('demo-speed').addEventListener('change',scheduleDemo)
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stopDemo('Demo stopped when the tab was hidden.')})
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) {guardian.skip();stopDemo('Demo stopped when the tab was hidden.')}
+})
 
 get('collapse-observatory').addEventListener('click',()=>{
   const body=get('observatory-body')
@@ -837,6 +859,7 @@ function deleteMemory(kind: VaultKind, id: string) {
   updateObjective()
   updateXray()
   notify('Memory '+id+' deleted from '+vaultNames[kind]+'. Reclaimed '+freed+' '+(freed===1?'block.':'blocks.'))
+  guardian.cue('delete-'+kind+'-'+id,freed+' blocks were freed. Any blocks still referenced by another memory stay.')
   if (anchor&&freed) {
     scatterFreed(kind,freed,anchor)
     playCue('delete')
@@ -892,6 +915,8 @@ async function restoreMemory(kind: VaultKind, id: string) {
     sendRecovery(kind)
     playCue('recover')
     notify('Memory '+id+' restored from '+vaultNames[kind]+' · SHA-256 verified.')
+    guardian.cue('restore-'+kind+'-'+id,'Memory '+id+' was verified and restored.'
+      +(lostPlots===undefined?'':' '+lostPlots+' plots differ from the island before the storm.'))
     get('xray').focus()
   } catch (error) {
     stopDemo('Demo stopped because recovery failed.')
@@ -922,6 +947,7 @@ get('storm').addEventListener('click',async()=>{
   updateObjective()
   playCue('storm')
   notify('The storm struck '+plots.length+' plots. Your backups are safe.')
+  guardian.cue('storm','The storm changed '+plots.length+' plots. You can recover whichever memories your vault still holds.')
   get('find-recovery').focus()
 })
 
@@ -941,6 +967,7 @@ get('find-recovery').addEventListener('click',()=>{
 
 get('pause').addEventListener('click',openSettings)
 function openSettings() {
+  guardian.skip()
   if(demo.active) {
     clearTimeout(demo.timer)
     demo.paused=true
@@ -979,6 +1006,14 @@ get('open-comparison').addEventListener('click',()=>{
   get('report-data').insertAdjacentHTML('afterbegin',`<h3>${last?'Save '+last.id+' · identical island data':'Vault comparison'}</h3>
     <div class="comparison-board">${summary}</div><details class="report-section"><summary>Capacity history</summary>
     <ol>${history||'<li>No storage events yet.</li>'}</ol></details>`)
+  if (scenario==='chaos'&&guardianSettings.enabled) {
+    const current=storage
+    const matched=matchedHistory(current.copy.points,current.smart.points)
+    if(matched.ids.length) report.addEventListener('close',()=>{
+      if(storage===current) guardian.cue('chaos-comparison','For memories '+matched.ids.join(', ')
+        +', Copy used '+matched.copy+' blocks and Smart used '+matched.smart+'.')
+    },{once:true})
+  }
 })
 
 get('show-results').addEventListener('click',openReport)
@@ -1007,8 +1042,10 @@ get('next-island').addEventListener('click',()=>requestReset(scenario==='peacefu
 function resetScenario(next: Scenario, capacity: number, strategy:Strategy, mode:Experience) {
   stopDemo()
   get('demo-tray').hidden=true
+  guardian.reset()
   scenario=next
   experience=mode
+  if (mode==='sandbox') configureGuardian({...guardianSettings,enabled:false})
   capacityHistory=[]
   preStorm=undefined
   document.title='SAVEPOINT · '+scenarioNames[next]
@@ -1087,6 +1124,27 @@ window.addEventListener('pointerdown',()=>{if (soundChoice.checked) void audio.u
 window.addEventListener('keydown',()=>{if (soundChoice.checked) void audio.unlock()})
 const playCue=(cue: Parameters<IslandAudio['play']>[0])=>audio.play(cue)
 
+function configureGuardian(settings:GuardianSettings) {
+  guardianSettings=settings
+  guardian.configure(settings)
+  get<HTMLInputElement>('guardian-enabled').checked=settings.enabled
+  get<HTMLInputElement>('guardian-subtitles').checked=settings.subtitles
+  get<HTMLInputElement>('guardian-voice').checked=settings.voice
+}
+for (const control of ['enabled','subtitles','voice'] as const) {
+  get<HTMLInputElement>('guardian-'+control).addEventListener('change',event=>{
+    const checked=(event.target as HTMLInputElement).checked
+    if (control==='voice'&&checked) guardian.unlockVoice()
+    configureGuardian({...guardianSettings,[control]:checked})
+    queueSessionWrite()
+  })
+}
+window.addEventListener('pointerdown',()=>guardian.unlockVoice())
+window.addEventListener('keydown',()=>guardian.unlockVoice())
+get('guardian-skip').addEventListener('click',()=>guardian.skip())
+get('guardian-repeat').addEventListener('click',()=>guardian.repeat())
+get('guardian-last').addEventListener('click',()=>{menu.close();guardian.repeat()})
+
 chooseTool('select')
 const sessionStore=new SessionStore()
 let protectedSession=false
@@ -1096,7 +1154,7 @@ let pending=false
 function captureSession(): Session {
   return {
     world:encodeWorld(world),scenario,strategy:storage.strategy,experience,capacityHistory:[...capacityHistory],capacity:storage.copy.capacity,vaults:storage.archive(),
-    attempts:[...attempts],settings:{sound:soundChoice.checked,motion:reduceMotion.checked},
+    attempts:[...attempts],settings:{sound:soundChoice.checked,motion:reduceMotion.checked,guardian:guardianSettings},
     progress:{round:appliedRound,storm:stormCalled,damaged,scars:[...scars],freeBuild,recovery,preStorm},
   }
 }
@@ -1151,6 +1209,7 @@ async function resumeSession() {
       attempts.push(...saved.attempts)
       scenario=saved.scenario
       experience=saved.experience
+      configureGuardian(saved.settings.guardian??{...defaultGuardian})
       preStorm=saved.progress.preStorm
       capacityHistory=saved.capacityHistory??[]
       document.title='SAVEPOINT · '+scenarioNames[scenario]

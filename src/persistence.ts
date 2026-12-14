@@ -1,6 +1,7 @@
 import { IslandStorage, sha256, type Attempt, type Manifest, type VaultArchive, type Strategy, type Experience } from './storage'
 import { BLOCK_BYTES, TILE_COUNT, capacities, decodeWorld, type Scenario } from './world'
 import type { Recovery } from './vault-ui'
+import type { GuardianSettings } from './guardian'
 
 export const SESSION_DB = 'savepoint'
 const RECORD_VERSION = 2
@@ -15,7 +16,7 @@ export type Session = {
   capacity: number
   vaults: VaultArchive
   attempts: Attempt[]
-  settings: {sound: boolean; motion: boolean}
+  settings: {sound: boolean; motion: boolean; guardian?:GuardianSettings}
   progress: {round: 0|1|2; storm: boolean; damaged: boolean; scars: number[];
     freeBuild: boolean; recovery: Recovery|null; preStorm?: readonly string[]}
 }
@@ -54,6 +55,10 @@ export async function validateSession(raw: unknown) {
     || !object(s.vaults)||!Array.isArray(s.vaults.copy)||!object(s.vaults.smart)
     || !Array.isArray(s.vaults.smart.points)||!Array.isArray(s.vaults.smart.blocks)) throw new Error('Invalid saved session.')
   const session=s as Session
+  const guardian=session.settings.guardian
+  if (guardian!==undefined&&(!object(guardian)||!flag(guardian.enabled)||!flag(guardian.subtitles)||!flag(guardian.voice))) {
+    throw new Error('Invalid Guardian settings.')
+  }
   const strategy=raw.version===1?'comparison':session.strategy
   const experience=raw.version===1?'adventure':session.experience
   if ((strategy!=='copy'&&strategy!=='smart'&&strategy!=='comparison')
