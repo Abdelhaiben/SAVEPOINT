@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
 import '@fontsource/pixelify-sans/700.css'
 import './style.css'
+import './xray-clarity.css'
 import { hudVine, icon, sprite } from './art'
 import { Island, type CellState } from './island'
 import { IslandStorage, matchedHistory, prepareWorld, strategyNames, type Attempt, type VaultKind, type Strategy, type Experience } from './storage'
@@ -10,10 +11,11 @@ import { SnapshotTimeline } from './timeline'
 import { IslandAudio } from './audio'
 import { landmarks, vaultArt } from './landmarks'
 import { Guardian, defaultGuardian, saveTips, type GuardianSettings } from './guardian'
+import { changesBetween, reclaimableHashes, recoveryStatus, retained, smartReferences, storageStates } from './xray-model'
 import {
   BLOCK_BYTES, DEFAULT_CAPACITY, Ground, Item, SIDE, TILE_COUNT, capacities,
   decodeWorld, editTile, encodeWorld, guidedChange, peacefulIsland, scenarioNames, stormDamage,
-  type Scenario, type Tool,
+  type Scenario, type Tile, type Tool,
 } from './world'
 
 function get<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -81,10 +83,22 @@ get('hud').innerHTML = `
       ${picture(item === undefined ? icons[name] : artIcon(item))}
       <span>${label}</span></button>`).join('')}
   </div>
+  <section id="xray-map-header" hidden aria-label="X-Ray map controls">
+    <div class="xray-map-bar wood">
+      <div class="xray-map-title"><h2>Storage X-Ray</h2><strong id="xray-map-context"></strong></div>
+      <div class="xray-modes" role="group" aria-label="X-Ray view">
+        <button type="button" data-view="changes">Change</button>
+        <button type="button" data-view="history" aria-pressed="true">Storage</button>
+        <button type="button" data-view="live">Recovery</button>
+      </div>
+      <div id="xray-counts" aria-label="Map legend"></div>
+    </div>
+    <p class="parchment" id="xray-explanation" aria-live="polite"></p>
+  </section>
   <aside class="drawer" id="drawer" aria-labelledby="xray-title" hidden>
     <div class="drawer-heading">
       <div class="drawer-emblem">${picture(icons.xray)}</div>
-      <div><h2 id="xray-title">Storage X-Ray</h2><p id="xray-scenario">Peaceful Island • block view</p></div>
+      <div><h2 id="xray-title">Block Inspector</h2><p id="xray-scenario">Peaceful Island • block view</p></div>
       <button type="button" id="drawer-toggle" aria-controls="drawer-content" aria-expanded="true"
         aria-label="Collapse storage drawer">−</button>
     </div>
@@ -95,30 +109,34 @@ get('hud').innerHTML = `
     </nav>
     <div id="drawer-content">
     <div id="xray-block">
-    <div class="timeline-line">
-      <label for="history">Block map</label>
-      <select id="history"></select>
-    </div>
-    <div class="timeline-line">
-      <label for="block-view">Show blocks</label><select id="block-view">
-        <option value="history">At time of save</option><option value="live">Live Smart Vault</option>
-        <option value="changes">Changed plots</option>
-      </select>
-    </div>
-    <div class="legend" id="history-key" aria-label="Block key">
-      <span class="new">▲ New</span><span class="reused">= Reused</span><span class="unavailable">× Unavailable</span>
-    </div>
-    <div class="legend" id="live-key" aria-label="Live block key" hidden>
-      <span class="reused">≡ Shared</span><span class="single">• Single reference</span><span class="unavailable">× Absent</span>
-    </div>
-    <p class="explain" id="comparison"></p>
-    <label id="compare-baseline-row" hidden>Compare with <select id="compare-baseline" aria-label="Compare with"></select></label>
+    <div id="recovery-coverage" hidden></div>
     <div class="inspection">
       <label for="cell">Inspect block</label>
       <select id="cell"><option value="">Choose a cell</option>${Array.from({length:TILE_COUNT},(_,i)=>
         '<option value="'+i+'">'+String(i+1).padStart(2,'0')+'</option>').join('')}</select>
       <p id="inspect" aria-live="polite">Select a numbered cell on the island.</p>
+      <div id="inspect-extra" aria-live="polite"></div>
     </div>
+    <div class="timeline-line">
+      <label for="history">Block map</label>
+      <select id="history"></select>
+    </div>
+    <div class="timeline-line" id="xray-vault-row"><label for="xray-vault">Vault</label>
+      <select id="xray-vault"><option value="smart">Smart Vault</option><option value="copy">Copy Vault</option></select>
+    </div>
+    <div class="timeline-line">
+      <label for="block-view">Show blocks</label><select id="block-view">
+        <option value="history">Storage View</option><option value="live">Recovery &amp; References</option>
+        <option value="changes">Memory Differences</option>
+      </select>
+    </div>
+    <p class="explain" id="comparison"></p>
+    <label id="compare-baseline-row" hidden>Compare with <select id="compare-baseline" aria-label="Compare with"></select></label>
+    <label id="changed-only-row" hidden><input type="checkbox" id="changed-only"> Changed only</label>
+    <label id="reclaim-row" hidden><input type="checkbox" id="preview-reclaim"> Mark blocks deletion would free</label>
+    <details class="xray-help"><summary>How to read the colors</summary>
+      <p>Amber marks new storage or changed plots. Cyan marks reused or shared blocks. Pink marks unavailable blocks. Each Copy memory has its own full set of blocks.</p>
+    </details>
     </div>
     <details id="xray-history" open><summary>Snapshot timeline</summary>
       <div id="snapshot-timeline" aria-label="Snapshot timeline"></div>
@@ -429,7 +447,7 @@ function updateXray() {
   const index=attempts.findIndex(entry=>entry.id===selectedVersion)
   const chosen=attempts[index]
   const latest=attempts.at(-1)
-  const lens=storage.strategy==='copy'?'copy':'smart'
+  const lens=xrayVault()
   const result=chosen?.[lens]
   const previous=chosen?attempts[index-1]:latest
   const hashes=result?.hashes ?? (workingCurrent ? workingHashes : [])
@@ -446,15 +464,22 @@ function updateXray() {
     if ([...baseline.options].some(option=>option.value===value)) baseline.value=value
   }
   const against=attempts.find(entry=>entry.id===baseline.value)??previous
-  const states: CellState[]=hashes.map((hash,id)=>changes
-    ? against&&hash===against[lens].hashes[id]?'pending':'new' : live
-    ? refs[id]>1&&lens==='smart'?'shared':refs[id]>0?'single':'unavailable'
-    : result&&!result.accepted&&!reused[id]?'unavailable':reused[id]?'reused':'new')
-  island.setOverlay({ states, selected:chosenCell })
+  const reclaimable=live&&lens==='smart'?reclaimableHashes(storage,chosen):new Set<string>()
+  const preview=get<HTMLInputElement>('preview-reclaim').checked
+  const states: CellState[]=changes ? changesBetween(against?.[lens].hashes,hashes) : live
+    ? hashes.map((hash,id)=>preview&&reclaimable.has(hash)?'new'
+      : lens==='copy'&&chosen&&!retained(storage.copy.points,chosen)?'unavailable'
+      : refs[id]>1&&lens==='smart'?'shared':refs[id]>0?'single':'unavailable')
+    : storageStates(storage,lens,chosen,hashes)
+  const ready=hashes.length>0&&(!changes||Boolean(against))
+  island.setOverlay({ states:ready?states:[], selected:chosenCell,
+    changedOnly:changes&&ready&&get<HTMLInputElement>('changed-only').checked })
   timeline.paint(attempts,storage,selectedVersion)
-  get('history-key').hidden=live||changes
   get('compare-baseline-row').hidden=!changes
-  get('live-key').hidden=!live||lens==='copy'
+  get('changed-only-row').hidden=!changes
+  get('reclaim-row').hidden=!live||lens!=='smart'||!retained(storage.smart.points,chosen)
+  get('xray-vault-row').hidden=storage.activeKinds.length<2
+  paintXrayGuide(view,lens,chosen,against,states,ready)
   const comparison=get('comparison')
   if (!hashes.length) comparison.textContent=hashError?'Block hashes are unavailable.':'Reading island blocks…'
   else if (changes) comparison.textContent=against
@@ -472,11 +497,13 @@ function updateXray() {
       :hashes.length+' blocks in this memory.'
     comparison.textContent=lens==='copy'?(result?(result.accepted?result.needed+' copied. ':result.needed+' needed · '+result.freeBefore+' free. '):'A full save copies every block. ')+delta:shared+' reused '+basis+'. '+delta
   }
-  paintInspection(hashes,states)
+  // The compact diagnostic retains the working-world comparison with existing hashes.
+  const diagnostic=!chosen&&!live&&!changes?hashes.map((_,id)=>reused[id]?'reused':'new'):states
+  paintInspection(hashes,diagnostic)
+  paintBlockDetail(view,lens,chosen,against,hashes,states,reclaimable)
   const canRetry=workingCurrent && workingDigest===chosen?.digest
   get('vaults').innerHTML=storage.activeKinds.map(kind=>vaultCard(kind,storage,chosen,latest,canRetry,busy||demo.active,reclaimed[kind])).join('')
   get('physical').hidden=!storage.active('smart')
-  get<HTMLSelectElement>('block-view').options[1].text=lens==='copy'?'Live Copy Vault':'Live Smart Vault'
   paintMemoryLedger(chosen??latest)
   get('physical-blocks').innerHTML=storage.smart.physicalBlocks.map(({hash,references})=>
     '<i class="'+(references>1?'shared':'')+'" title="'+hash.slice(0,12)+' · '+references+' references"></i>').join('') || 'No blocks stored.'
@@ -485,6 +512,122 @@ function updateXray() {
 function inspectCell(id: number | null) {
   chosenCell=id
   updateXray()
+  showBlockSection()
+}
+
+function showBlockSection() {
+  const drawer=get('drawer')
+  drawer.scrollTop=0
+  drawer.querySelectorAll<HTMLButtonElement>('.xray-nav button').forEach(button=>
+    button.setAttribute('aria-pressed',String(button.dataset.section==='xray-block')))
+}
+
+function xrayVault(): VaultKind {
+  return storage.activeKinds.length===1 ? storage.activeKinds[0]
+    : get<HTMLSelectElement>('xray-vault').value==='copy'?'copy':'smart'
+}
+
+function memoryName(attempt: Attempt | undefined) {
+  return attempt?'Memory '+attempt.id:'Working island'
+}
+
+function paintXrayGuide(view: string, lens: VaultKind, chosen: Attempt | undefined,
+  against: Attempt | undefined, states: readonly CellState[], ready: boolean) {
+  const count=(state:CellState)=>states.filter(value=>value===state).length
+  const coverage=get('recovery-coverage')
+  const label=memoryName(chosen)
+  get('xray-map-context').textContent=label+' · '+vaultNames[lens]
+  document.querySelectorAll<HTMLButtonElement>('.xray-modes button').forEach(button=>
+    button.setAttribute('aria-pressed',String(button.dataset.view===view)))
+  const legend = view==='changes' ? [['new','Changed'],['pending','Unchanged']] as const
+    : view==='live' ? [['shared','Shared'],['single',lens==='copy'?'Copied':'One memory'],['unavailable','Unavailable'],['new','Would free']] as const
+    : lens==='copy' ? [['new','Copied'],['single','Matches'],['unavailable','Unavailable']] as const
+    : [['new','New'],['reused','Reused'],['unavailable','Unavailable']] as const
+  get('xray-counts').innerHTML=legend.filter(([state])=>!(view==='live'&&((state==='new'&&!count('new'))
+    ||(state==='shared'&&lens==='copy')))
+    &&!(view==='history'&&lens==='copy'&&chosen&&state==='single')).map(([state,title])=>
+    '<span class="xray-count '+state+'"><i aria-hidden="true"></i>'+title+' <b>'+(ready?count(state):'–')+'</b></span>').join('')
+  coverage.hidden=view!=='live'
+  if (view==='live') coverage.innerHTML=storage.activeKinds.map(kind=>
+    '<section><b>'+vaultNames[kind]+'</b><div class="recovery-memories">'+(attempts.map(entry=>{
+      const status=recoveryStatus(storage,kind,entry)
+      return '<span class="'+(status==='Ready to restore'?'ready':'missing')+'"><b>'+entry.id+'</b> '+status+'</span>'
+    }).join('')||'<span>No memories saved</span>')+'</div></section>').join('')
+  let explanation: string
+  if (view==='changes') explanation=against&&ready
+    ? label+' changed '+count('new')+' '+(count('new')===1?'block':'blocks')+' compared with Memory '+against.id+'.'
+    : 'Choose a memory and a baseline to see which blocks changed.'
+  else if (view==='live') {
+    const status=chosen&&recoveryStatus(storage,lens,chosen)
+    explanation=status==='Rejected'?vaultNames[lens]+' cannot restore '+label+' because it ran out of space.'
+      : status==='Deleted'?label+' was deleted from '+vaultNames[lens]+'.'
+      : status==='Ready to restore'?vaultNames[lens]+' can restore '+label+'.'
+      : 'See which saved memories each vault can restore.'
+  } else if (!ready) explanation='Reading block hashes…'
+  else if (!chosen) explanation='Choose a saved memory to see what '+vaultNames[lens]+' kept.'
+  else if (count('unavailable')===states.length) explanation=label+' is unavailable in '+vaultNames[lens]+'.'
+  else if (lens==='copy') explanation='Copy Vault stored all '+count('new')+' blocks in its own complete copy.'
+  else explanation='Smart Vault stored '+count('new')+' new blocks and reused '+count('reused')+' existing ones.'
+  get('xray-explanation').textContent=explanation
+}
+
+async function verifiedTile(attempt: Attempt, lens: VaultKind, id: number) {
+  const kind=[lens,...storage.activeKinds].find(candidate=>retained(storage[candidate].points,attempt))
+  if (!kind) return
+  try { return decodeWorld(await storage[kind].restore(attempt.id))[id] }
+  catch { return undefined }
+}
+
+function paintBlockDetail(view: string, lens: VaultKind, chosen: Attempt | undefined,
+  against: Attempt | undefined, hashes: readonly string[], states: readonly CellState[], reclaimable: ReadonlySet<string>) {
+  const extra=get('inspect-extra')
+  extra.replaceChildren()
+  if (chosenCell===null||!hashes[chosenCell]) return
+  const id: number=chosenCell
+  const hash=hashes[id]
+  const memories=lens==='smart'?smartReferences(storage.smart.points,hash)
+    : storage.copy.points.filter(point=>point.hashes[id]===hash).map(point=>point.id)
+  const statesLabel={new:lens==='copy'?'Copied':'Newly stored',reused:'Reused',unavailable:'Unavailable',
+    pending:'Unchanged',shared:'Shared',single:'Retained'}
+  const status=view==='changes'?(against?(states[id]==='new'?'Changed':'Unchanged'):'Select a baseline')
+    : view==='live'&&states[id]==='new'?'Would be reclaimed':statesLabel[states[id]]
+  extra.innerHTML='<p class="block-title"><b>Block '+String(id+1).padStart(2,'0')+'</b><span>'+status+'</span></p>'
+    +'<dl class="block-data"><div><dt>Row / column</dt><dd>'+(Math.floor(id/SIDE)+1)+' / '+(id%SIDE+1)
+    +'</dd></div><div><dt>Byte range</dt><dd>'+(id*BLOCK_BYTES)+'–'+((id+1)*BLOCK_BYTES-1)
+    +'</dd></div><div><dt>SHA-256 prefix</dt><dd><code>'+hash.slice(0,12)+'</code></dd></div></dl>'
+    +'<p class="block-refs"><b>'+(lens==='smart'?'Live references':'Matching independent copies')+' · '+memories.length+'</b><br>'
+    +(memories.length?memories.map(memory=>'Memory '+memory).join(', '):'None retained')+'</p>'
+  if (view==='live'&&lens==='smart'&&chosen&&retained(storage.smart.points,chosen)) {
+    const allocation=chosen.smart.presentBefore[id]?'Reused when saved.':'Newly allocated when saved.'
+    extra.querySelector('.block-refs')!.append(document.createElement('br'),allocation+' '
+      +(reclaimable.has(hash)?'Deleting this memory frees this block.':'Other memories keep this block stored.'))
+  }
+  if (view!=='changes'||!against||states[id]!=='new') return
+  const pair=document.createElement('div')
+  pair.className='block-pair'
+  extra.append(pair)
+  function addCard(title: string, version: Attempt | undefined, digest: string, baseline = false) {
+    const card=document.createElement('section')
+    card.className=baseline?'before':'after'
+    card.innerHTML='<b>'+title+'</b><small>'+memoryName(version)+'</small><div class="block-preview">Reading block…</div><code>'+digest.slice(0,12)+'…</code>'
+    pair.append(card)
+    const tile=version?verifiedTile(version,lens,id):Promise.resolve(world[id])
+    void tile.then((value: Tile|undefined)=>{
+      if (!card.isConnected) return
+      const preview=card.querySelector('.block-preview')!
+      preview.textContent=value?Ground[value.ground]+' · '+(value.item===Item.Empty?'Empty':Item[value.item])+' · variant '+value.variant
+        :'Only the hash is retained'
+      if (value&&value.item!==Item.Empty) {
+        const image=new Image()
+        image.alt=''
+        image.src=sprite(value.item,value.variant).toDataURL()
+        preview.prepend(image)
+      }
+      if (value) preview.classList.add('ground-'+Ground[value.ground].toLowerCase())
+    })
+  }
+  addCard('Before',against,against[lens].hashes[id],true)
+  addCard('After',chosen,hash)
 }
 
 function paintInspection(hashes: readonly string[], states: readonly CellState[]) {
@@ -494,19 +637,23 @@ function paintInspection(hashes: readonly string[], states: readonly CellState[]
   if (id===null) {
     select.value=''
     inspect.textContent='Select a numbered cell on the island.'
+    inspect.classList.remove('has-details')
+    inspect.removeAttribute('aria-hidden')
     return
   }
   select.value=String(id)
   const offset=id*BLOCK_BYTES
   const location='Column '+(id%SIDE+1)+', row '+(Math.floor(id/SIDE)+1)
   const hash=hashes[id]
-  const lens=storage.strategy==='copy'?'copy':'smart'
+  const lens=xrayVault()
   const references=hash ? lens==='smart'?storage.smart.references(hash):storage.copy.points.filter(point=>point.hashes[id]===hash).length : 0
   inspect.textContent=location+' · bytes '+offset+'–'+(offset+BLOCK_BYTES-1)
     + (hash ? ' · '+states[id]+' · '+references+' '+vaultNames[lens]+' '+(references===1?'reference':'references')
         +' · SHA-256 '+hash.slice(0,12)+'…'
       : hashError ? ' · Block hash unavailable.' : ' · Reading block hash…')
   inspect.textContent+=' · Block '+String(id+1).padStart(2,'0')
+  inspect.classList.toggle('has-details',Boolean(hash))
+  inspect.setAttribute('aria-hidden',String(Boolean(hash)))
 }
 
 function toggleXray(force = !xray) {
@@ -515,6 +662,7 @@ function toggleXray(force = !xray) {
   get('observatory').hidden=xray
   get('clock').hidden=xray
   get('drawer').hidden=!xray
+  get('xray-map-header').hidden=!xray
   get('toolbelt').hidden=xray
   get('objective').hidden=xray
   get('app').classList.toggle('xray',xray)
@@ -543,6 +691,15 @@ get('history').addEventListener('change',event=>{
 })
 get('block-view').addEventListener('change',updateXray)
 get('compare-baseline').addEventListener('change',updateXray)
+get('xray-vault').addEventListener('change',updateXray)
+get('changed-only').addEventListener('change',updateXray)
+get('preview-reclaim').addEventListener('change',updateXray)
+document.querySelectorAll<HTMLButtonElement>('.xray-modes button').forEach(button=>
+  button.addEventListener('click',()=>{
+    get<HTMLSelectElement>('block-view').value=button.dataset.view!
+    updateXray()
+    showBlockSection()
+  }))
 get('cell').addEventListener('change',event=>{
   const value=(event.target as HTMLSelectElement).value
   inspectCell(value===''?null:Number(value))
@@ -994,13 +1151,18 @@ get('open-comparison').addEventListener('click',()=>{
   const summary=storage.activeKinds.map(kind=>{
     const vault=storage[kind], receipt=last?.[kind]
     const limit=Number.isFinite(vault.capacity)?vault.capacity:'∞'
+    const fillMax=Number.isFinite(vault.capacity)?vault.capacity:Math.max(vault.used,1)
     const outcome=receipt?receipt.accepted?receipt.needed+' stored · '+receipt.reused+' reused':
       'Rejected · '+receipt.needed+' needed, '+receipt.freeBefore+' free':'No save attempts yet'
     return `<section class="${kind} ${receipt&&!receipt.accepted?'rejected':''}">
-      ${picture(vaultArt(kind==='smart').toDataURL())}<div><h3>${vaultNames[kind]}</h3>
-      <p>${vault.used} / ${limit} blocks · ${limit==='∞'?'unlimited':vault.free+' free'}</p>
+      ${picture(vaultArt(kind==='smart').toDataURL())}<div><h3>${strategyNames[kind]}</h3>
+      <p>${vaultNames[kind]} · <strong>${vault.used} / ${limit} blocks</strong> · ${limit==='∞'?'unlimited':vault.free+' free'}</p>
+      <progress aria-label="${vaultNames[kind]} storage used" value="${vault.used}" max="${fillMax}"></progress>
       <p>${outcome}</p><p>Latest recovery · ${latestRetained(kind)?.id??'none'}</p>
-      <p>${vault.points.map(point=>point.id).join(' · ')||'No retained memories'}</p></div></section>`
+      <div class="recovery-memories">${attempts.map(entry=>{
+        const status=recoveryStatus(storage,kind,entry)
+        return '<span class="'+(status==='Ready to restore'?'ready':'missing')+'"><b>'+entry.id+'</b> '+status+'</span>'
+      }).join('')||'No retained memories'}</div></div></section>`
   }).join('')
   const history=capacityHistory.slice(-10).map(event=>`<li>${event.kind} ${event.id} · Copy ${event.copy} · Smart ${event.smart}</li>`).join('')
   get('report-data').insertAdjacentHTML('afterbegin',`<h3>${last?'Save '+last.id+' · identical island data':'Vault comparison'}</h3>

@@ -6,14 +6,15 @@ import { editTile, Ground, Item, SIDE, TILE_COUNT, type Tile, type Tool } from '
 import { IslandWeather, seasonalArt } from './weather'
 import { keeperStart,walkStep } from './keeper'
 import { landmarks,vaultArt,shrineArt,visualFill,vaultBanner } from './landmarks'
+import type { CellState } from './xray-model'
 
-export type CellState = 'new' | 'reused' | 'unavailable' | 'pending' | 'shared' | 'single'
-export type Overlay = { states: readonly CellState[]; selected: number | null }
+export type { CellState } from './xray-model'
+export type Overlay = { states: readonly CellState[]; selected: number | null; changedOnly?: boolean }
 
 const colors = {
-  new: [0xf1b756,0xebb665], reused: [0x58a6cf,0x77c3dd],
-  unavailable: [0xaa7e91,0xe6a9ba], pending: [0x739ca3,0x92bdbe],
-  shared: [0x58a6cf,0x77c3dd], single: [0x83caa6,0xa6e7b8],
+  new: [0xffae23,0xffdc81,.49], reused: [0x39c8e8,0xa3edff,.33],
+  unavailable: [0xe87091,0xffbacd,.43], pending: [0x24485f,0x92bdbe,.24],
+  shared: [0x39c8e8,0xa3edff,.37], single: [0x7ac99e,0xc6ffda,.29],
 } as const
 
 export class Island extends Phaser.Scene {
@@ -89,8 +90,8 @@ export class Island extends Phaser.Scene {
     this.labels = Array.from({ length: TILE_COUNT }, (_, id) => {
       const [left,top]=cellOrigin(id)
       return this.add.text(left+3,top+2,String(id+1).padStart(2,'0'),{
-        fontFamily:'monospace',fontStyle:'bold',fontSize:'19px',color:'#f8f1dd',stroke:'#193646',strokeThickness:3,
-        padding:{left:1,right:1},
+        fontFamily:'monospace',fontStyle:'bold',fontSize:'22px',color:'#fff5db',backgroundColor:'#152b37',
+        padding:{left:5,right:5,top:1,bottom:1},
       }).setScale(1/3).setAlpha(.85).setDepth(282).setVisible(false)
     })
     const rand = random(7294)
@@ -164,10 +165,21 @@ export class Island extends Phaser.Scene {
     const fit = Math.min(width/(WORLD_W-2),(height-20)/(WORLD_H-13))
     const zoom = fit >= 1 ? Math.floor(fit) : Math.max(.25,fit)
     const shift=this.mobileXray&&width<=590?Math.min(110,height*.13)/zoom:0
-    this.cameras.main.setZoom(zoom).centerOn(WORLD_W/2,WORLD_H/2+1+shift)
+    let scale=zoom
+    const camera=this.cameras.main
+    if (this.mobileXray&&width>=880&&height>=530) {
+      const mapWidth=width-390
+      const mapHeight=height-226
+      const mapX=20+mapWidth/2
+      const mapY=188+mapHeight/2
+      scale=Math.min(mapWidth/(SIDE*CELL_W+24),mapHeight/(SIDE*CELL_H+32))
+      camera.setZoom(scale).centerOn(
+        GRID_LEFT+SIDE*CELL_W/2+(width/2-mapX)/scale,
+        GRID_TOP+SIDE*CELL_H/2+(height/2-mapY)/scale)
+    } else camera.setZoom(scale).centerOn(WORLD_W/2,WORLD_H/2+1+shift)
     this.labels.forEach(label=>label.setScale(width<=590?.48:1/3))
     this.sea.setPosition(width/2,height/2)
-    this.sea.setSize(Math.ceil(width/zoom)+4,Math.ceil(height/zoom)+4)
+    this.sea.setSize(Math.ceil(width/scale)+4,Math.ceil(height/scale)+4)
   }
 
   setWorld(tiles: readonly Tile[]) {
@@ -296,17 +308,21 @@ export class Island extends Phaser.Scene {
 
   private paintOverlay() {
     this.cells.clear()
-    this.terrainLayer.setTint(this.overlay ? 0xd3dfe0 : 0xffffff)
-    this.labels.forEach((label,id) => label.setVisible(Boolean(this.overlay))
-      .setAlpha(this.overlay?.selected === id ? 1 : .85))
+    this.terrainLayer.setTint(this.overlay ? 0xbdcfd2 : 0xffffff)
+    this.labels.forEach((label,id) => {
+      const active=this.overlay?.selected===id
+      label.setVisible(Boolean(this.overlay&&(!this.overlay.changedOnly||this.overlay.states[id]==='new'||active)))
+        .setBackgroundColor(active?'#503213':'#152b37').setAlpha(active?1:.94)
+    })
     if (!this.overlay) return
     for (let id=0;id<TILE_COUNT;id++) {
       const [left,top]=cellOrigin(id)
       const right=left+CELL_W
       const state=this.overlay.states[id] ?? 'pending'
-      const [fill,line]=colors[state]
-      this.cells.fillStyle(fill,state==='new'?.23:state==='reused'?.07:.12).fillRect(left,top,CELL_W,CELL_H)
+      const [fill,line,alpha]=colors[state]
+      this.cells.fillStyle(fill,alpha).fillRect(left,top,CELL_W,CELL_H)
       if (state==='new') {
+        this.outline(this.cells,left,top,line,1,.48)
         this.cells.fillStyle(line,1).fillTriangle(right-6,top+4,right-3,top+8,right-9,top+8)
       } else if (state==='reused'||state==='shared') {
         this.cells.fillStyle(line,.82).fillRect(right-8,top+4,4,1).fillRect(right-8,top+6,4,1)
@@ -318,15 +334,17 @@ export class Island extends Phaser.Scene {
           .lineBetween(right-4,top+4,right-8,top+8)
       }
     }
-    this.cells.fillStyle(0xa5d4db,this.scale.width<=590?.6:.45)
+    this.cells.fillStyle(0xbce4ed,this.scale.width<=590?.57:.59)
     for (let index=0;index<=SIDE;index++) {
       this.cells.fillRect(GRID_LEFT+index*CELL_W,GRID_TOP,1,SIDE*CELL_H+1)
       this.cells.fillRect(GRID_LEFT,GRID_TOP+index*CELL_H,SIDE*CELL_W+1,1)
     }
     if (this.overlay.selected !== null) {
       const [left,top]=cellOrigin(this.overlay.selected)
-      this.cells.fillStyle(0xffd98a,.15).fillRect(left,top,CELL_W,CELL_H)
-      this.outline(this.cells,left,top,0xffd98a,2,1)
+      this.cells.fillStyle(0xffd47c,.13).fillRect(left,top,CELL_W,CELL_H)
+      this.outline(this.cells,left,top,0x69401e,4,1)
+      this.outline(this.cells,left,top,0xffb842,3,1)
+      this.outline(this.cells,left,top,0xfff5ce,1,1)
     }
   }
 

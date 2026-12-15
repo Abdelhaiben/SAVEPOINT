@@ -1,0 +1,76 @@
+
+@layer missions {
+  #xray-map-header { position:absolute; top:83px; left:20px; right:370px; z-index:2; display:grid; gap:5px; }
+  #app:has(.drawer.collapsed) #xray-map-header { right:270px; }
+  .xray-map-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 10px; padding:5px 10px 7px; }
+  .xray-map-title { display:grid; }
+  .xray-map-title h2 { font:700 22px/1 var(--pixel); }
+  #xray-map-context { font-size:11px; color:#ffe0a1; }
+  .xray-modes, #xray-counts { display:flex; gap:4px; align-items:center; }
+  .xray-modes button { border:1px solid #452b21; background:#663d2b; color:#fff1cf; border-radius:5px; padding:3px 8px; min-height:36px; font-weight:750; }
+  .xray-modes button[aria-pressed="true"] { background:#ffd480; color:#422819; box-shadow:inset 0 2px #fff5c2,inset 0 -3px #c88742; }
+  .xray-count { display:flex; align-items:center; gap:4px; font-size:13px; font-weight:700; white-space:nowrap; }
+  .xray-count b { color:#ffdd8f; font-size:17px; }
+  .xray-count i { width:14px; height:14px; border:1px solid #fff4d2; border-radius:2px; background:#617b8a; }
+  .xray-count.new i { background:#ffb32c; }
+  .xray-count.reused i,.xray-count.shared i { background:repeating-linear-gradient(#6ee3ff 0 2px,#288da4 2px 4px); }
+  .xray-count.unavailable i { background:repeating-linear-gradient(135deg,#ffacc1 0 2px,#c05677 2px 4px); }
+  .xray-count.single i { background:#79cfa9; }
+  #xray-explanation { text-align:center; padding:6px 9px 8px; color:#46291c; font-size:clamp(13px,1.35vw,18px); font-weight:800; }
+  .xray .drawer { border-color:#ae8055; scrollbar-color:#a46c40 #503323; background:#4b3024f5; box-shadow:inset 0 2px #dda96d,inset 0 -3px #261714; }
+  .xray .drawer :is(h2,.drawer-heading p) { color:#fff1d3; }
+  .xray-nav { background:#38251f; }
+  .xray-nav button { background:#664733; border-color:#aa8060; }
+  .xray-nav button[aria-pressed="true"] { color:#40261a; background:#ffdb92; }
+  .xray .timeline-line { border-color:#947050; }
+  .xray .drawer select { background:#f8e1b3; color:#452b1d; border-color:#a5764c; max-width:58%; }
+  .xray .inspection { margin-top:7px; border:2px solid #d2a46c; border-radius:7px; padding:8px 9px; background:#f4dbac; color:#40291e; }
+  .xray #inspect { color:#523827; }
+  .xray #inspect.has-details { position:absolute; width:1px; height:1px; min-height:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  #comparison { font-size:11px; color:#ffe4bf; min-height:0; }
+  #compare-baseline-row,#changed-only-row,#reclaim-row { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:5px; min-height:32px; }
+  #changed-only-row,#reclaim-row { justify-content:flex-start; }
+  .xray-help { margin-top:10px; color:#ffedca; }
+  .xray-help summary { cursor:pointer; font-weight:750; }
+  .xray-help p { padding-top:5px; }
+  .block-title { display:flex; justify-content:space-between; align-items:center; gap:5px; margin-block:7px; }
+  .block-title b { background:#ffca69; padding:4px 7px; border:1px solid #b98044; border-radius:4px; font:700 20px/1 var(--pixel); }
+  .block-title span { padding:3px 6px; border:1px solid #b98044; border-radius:4px; font-weight:750; }
+  .block-refs { padding:6px; border:1px solid #cda46f; background:#e7c995; overflow-wrap:anywhere; }
+  .block-data { margin:0 0 6px; }
+  .block-data div { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:3px 5px; border-bottom:1px solid #cda46f; }
+  .block-data dt { font-weight:700; }
+  .block-data dd { margin:0; }
+  .block-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; margin-top:7px; }
+  .block-pair section { padding:4px; border:2px solid #a68e6b; border-radius:6px; background:#fff0cb; text-align:center; overflow:hidden; }
+  .block-pair .after { border-color:#c17d34; background:#ffe3a8; }
+  .block-pair :is(small,code) { display:block; font-size:10px; }
+  .block-preview { display:grid; place-items:center; color:#16291e; min-height:45px; background:#c6c8a7; font-size:10px; padding:3px; margin-block:3px; }
+  .block-preview img { width:50px; height:50px; object-fit:contain; }
+  .block-preview.ground-water { background:#83c1d3; }
+  .block-preview:is(.ground-spring,.ground-meadow) { background:#bfcd8a; }
+  .block-preview.ground-autumn { background:#d4ab72; }
+  .block-preview.ground-sand { background:#ebd19f; }
+  #recovery-coverage { display:grid; grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); gap:5px; margin-top:8px; }
+  #recovery-coverage section { padding:5px; background:#332920; border:1px solid #aa8060; border-radius:4px; }
+  .recovery-memories { display:flex; flex-wrap:wrap; gap:3px; margin-top:4px; }
+  .recovery-memories span { padding:2px 4px; border-radius:3px; font-size:11px; }
+  .recovery-memories .ready { background:#245449; color:#d3ffe9; }
+  .recovery-memories .missing { background:#72384a; color:#ffe3e6; }
+  .comparison-board progress { margin-block:5px; }
+
+  @media (max-width: 590px) {
+    #xray-map-header,#app:has(.drawer.collapsed) #xray-map-header { top:65px; left:8px; right:8px; }
+    .xray-map-bar { display:grid; grid-template-columns:1fr auto; gap:3px 5px; padding:4px 5px 6px; }
+    .xray-map-title h2 { font-size:16px; }
+    #xray-map-context { font-size:10px; }
+    .xray-modes button { min-height:44px; min-width:44px; padding:2px 5px; font-size:11px; }
+    #xray-counts { grid-column:1/-1; justify-content:center; gap:8px; flex-wrap:wrap; }
+    .xray-count { font-size:11px; }
+    #xray-explanation { font-size:12px; }
+    .xray :is(#changed-only-row,#reclaim-row,.xray-help summary) { min-height:44px; }
+    .xray .drawer { max-height:min(370px,46dvh); }
+    .xray #drawer-toggle { margin-top:-2px; }
+  }
+}
+
