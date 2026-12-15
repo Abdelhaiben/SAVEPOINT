@@ -20,7 +20,7 @@ test('Peaceful mission reclaims, retries, weathers the storm and verifies the re
   page.on('console',message=>{if(message.type()==='error') errors.push(message.text())})
   await page.setViewportSize({width:1440,height:900})
   await page.emulateMedia({reducedMotion:'no-preference'})
-  await page.goto('/')
+  await page.goto('/#play')
   await expect(page.locator('canvas')).toBeVisible()
   await mkdir(shots,{recursive:true})
   await page.screenshot({path:shots+'/01-peaceful-1440x900.png'})
@@ -113,7 +113,7 @@ test('portrait touch resets into Chaos, edits both seasons and restores from Cop
     const errors:string[]=[]
     page.on('pageerror',error=>errors.push(error.message))
     page.on('console',message=>{if(message.type()==='error') errors.push(message.text())})
-    await page.goto('/')
+    await page.goto('/#play')
     await expect(page.locator('canvas')).toBeVisible()
     await save(page).tap()
     await expect(status(page)).toContainText('Memory A')

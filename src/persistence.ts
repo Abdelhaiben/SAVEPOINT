@@ -2,6 +2,7 @@ import { IslandStorage, sha256, type Attempt, type Manifest, type VaultArchive, 
 import { BLOCK_BYTES, TILE_COUNT, capacities, decodeWorld, type Scenario } from './world'
 import type { Recovery } from './vault-ui'
 import type { GuardianSettings } from './guardian'
+import { isMapId, type MapId } from './map-definitions'
 
 export const SESSION_DB = 'savepoint'
 const RECORD_VERSION = 2
@@ -16,7 +17,7 @@ export type Session = {
   capacity: number
   vaults: VaultArchive
   attempts: Attempt[]
-  settings: {sound: boolean; motion: boolean; guardian?:GuardianSettings}
+  settings: {sound: boolean; motion: boolean; guardian?:GuardianSettings; map?: MapId}
   progress: {round: 0|1|2; storm: boolean; damaged: boolean; scars: number[];
     freeBuild: boolean; recovery: Recovery|null; preStorm?: readonly string[]}
 }
@@ -55,6 +56,7 @@ export async function validateSession(raw: unknown) {
     || !object(s.vaults)||!Array.isArray(s.vaults.copy)||!object(s.vaults.smart)
     || !Array.isArray(s.vaults.smart.points)||!Array.isArray(s.vaults.smart.blocks)) throw new Error('Invalid saved session.')
   const session=s as Session
+  if (session.settings.map!==undefined&&!isMapId(session.settings.map)) throw new Error('Invalid island environment.')
   const guardian=session.settings.guardian
   if (guardian!==undefined&&(!object(guardian)||!flag(guardian.enabled)||!flag(guardian.subtitles)||!flag(guardian.voice))) {
     throw new Error('Invalid Guardian settings.')

@@ -9,7 +9,7 @@ const save=async(page:Page,id:string)=>{
 const shots='screenshots/milestone-4b'
 test('Full Backup adventure restores the latest retained B with four uncovered festival plots',async({page})=>{
   await page.setViewportSize({width:1280,height:720})
-  await page.goto('/')
+  await page.goto('/#play')
   await button(page,'Adventure menu').click()
   await mkdir(shots,{recursive:true})
   await page.screenshot({path:shots+'/journey-1280.png'})
@@ -48,7 +48,7 @@ test('Comparison demo steps once per action and hands C back to the player',asyn
   const context=await browser.newContext({baseURL,viewport:{width:390,height:844},isMobile:true,hasTouch:true,reducedMotion:'reduce'})
   try {
     const page=await context.newPage()
-    await page.goto('/')
+    await page.goto('/#play')
     await button(page,'Adventure menu').tap()
     await mkdir(shots,{recursive:true})
     await page.screenshot({path:shots+'/journey-390.png'})
@@ -85,7 +85,7 @@ test('Comparison demo steps once per action and hands C back to the player',asyn
 })
 
 test('Sandbox keeps Incremental Snapshot mode across reload and can call an early storm',async({page})=>{
-  await page.goto('/')
+  await page.goto('/#play')
   await button(page,'Adventure menu').click()
   await page.getByRole('radio',{name:/Incremental Snapshot/}).check()
   await button(page,'Sandbox').click()
@@ -105,7 +105,7 @@ test('Sandbox keeps Incremental Snapshot mode across reload and can call an earl
 
 test('Guardian opt-in shows receipt-based subtitles, skip and repeat',async({page})=>{
   await page.setViewportSize({width:1280,height:720})
-  await page.goto('/')
+  await page.goto('/#play')
   await button(page,'Pause and settings').click()
   await page.getByLabel('Guardian tips',{exact:true}).check()
   await expect(page.getByLabel('Read tips aloud',{exact:true})).not.toBeChecked()

@@ -2,11 +2,12 @@ import Phaser from 'phaser'
 import { sprite } from './art'
 import { canvas, oval, random } from './pixel'
 import { CELL_H, CELL_W, cellAt, cellOrigin, center, cloud, GRID_LEFT, GRID_TOP, ocean, propPose, terrain, WORLD_H, WORLD_W } from './terrain'
-import { editTile, Ground, Item, SIDE, TILE_COUNT, type Tile, type Tool } from './world'
+import { editTile, Ground, Item, peacefulIsland, SIDE, TILE_COUNT, type Tile, type Tool } from './world'
 import { IslandWeather, seasonalArt } from './weather'
 import { keeperStart,walkStep } from './keeper'
 import { landmarks,vaultArt,shrineArt,visualFill,vaultBanner } from './landmarks'
 import type { CellState } from './xray-model'
+import { blossom, blossomSprite, defaultMap, type MapId } from './map-definitions'
 
 export type { CellState } from './xray-model'
 export type Overlay = { states: readonly CellState[]; selected: number | null; changedOnly?: boolean }
@@ -21,6 +22,11 @@ export class Island extends Phaser.Scene {
   private sea!: Phaser.GameObjects.TileSprite
   private terrainLayer!: Phaser.GameObjects.Image
   private seasonal!: Phaser.GameObjects.Group
+  private dressing!: Phaser.GameObjects.Group
+  private shrine!: Phaser.GameObjects.Image
+  private swaying: { image: Phaser.GameObjects.Image; x: number }[]=[]
+  private autumnLeaves=false
+  private map: MapId=defaultMap
   private weather!: IslandWeather
   private savedScars: readonly number[] = []
   private keeper!: Phaser.GameObjects.Sprite
@@ -61,20 +67,31 @@ export class Island extends Phaser.Scene {
   preload() {
     this.load.spritesheet('keeper',import.meta.env.BASE_URL+'art/characters/player.png',{frameWidth:16,frameHeight:24})
     this.load.spritesheet('tiny-town', import.meta.env.BASE_URL + 'art/tiny-town.png', { frameWidth: 16, frameHeight: 16 })
+    const assets=new Set(['save-shrine',...blossom.scenery.map(([name])=>name)])
+    for (const item of Object.values(Item)) {
+      if (typeof item!=='number') continue
+      for (let variant=0;variant<3;variant++) {
+        const name=blossomSprite(item,variant)
+        if (name) assets.add(name)
+      }
+    }
+    for (const name of assets) this.load.image('harbor-'+name,import.meta.env.BASE_URL+'art/blossom/'+name+'.png')
   }
 
   create() {
     this.textures.addCanvas('ocean', ocean())
-    this.textures.addCanvas('island', terrain())
+    this.textures.addCanvas('island-classic', terrain('classic'))
+    this.textures.addCanvas('island-blossom', terrain('blossom'))
     const shadow = canvas(36,15)
     oval(shadow,'#113e4a20',17,9,17,5)
     oval(shadow,'#113e4a1c',16,7,14,5)
     this.textures.addCanvas('cloud-shadow',shadow.canvas)
     this.sea = this.add.tileSprite(0,0,800,650,'ocean').setScrollFactor(0).setDepth(-20)
-    this.terrainLayer = this.add.image(0,0,'island').setOrigin(0).setDepth(-10)
+    this.terrainLayer = this.add.image(0,0,'island-'+this.map).setOrigin(0).setDepth(-10)
     this.textures.addCanvas('season-autumn',seasonalArt(false))
     this.textures.addCanvas('season-spring',seasonalArt(true))
     this.seasonal=this.add.group()
+    this.dressing=this.add.group()
     this.weather=new IslandWeather(this)
     this.weather.storm(-Infinity,this.savedScars)
     this.textures.addCanvas('cloud', cloud())
@@ -105,7 +122,9 @@ export class Island extends Phaser.Scene {
     this.textures.addCanvas('copy-banner',vaultBanner(false))
     this.textures.addCanvas('smart-banner',vaultBanner(true))
     for (const [kind,p] of Object.entries(landmarks)) {
-      const building=this.add.image(p.x,p.y,kind+'-landmark').setOrigin(.5,.92).setDepth(p.y)
+      const key=kind==='shrine'&&this.map==='blossom'?'harbor-save-shrine':kind+'-landmark'
+      const building=this.add.image(p.x,p.y,key).setOrigin(.5,.92).setDepth(p.y)
+      if (kind==='shrine') this.shrine=building
       if (kind==='copy'||kind==='smart') this.vaultDecor[kind].push(building)
     }
     for (const kind of ['copy','smart'] as const) {
@@ -130,6 +149,7 @@ export class Island extends Phaser.Scene {
     this.layout()
     this.drawTiles()
     this.paintOverlay()
+    this.game.events.emit('map-previews-ready')
     this.scale.on('resize', this.layout, this)
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.point(pointer))
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => this.point(pointer))
@@ -185,6 +205,57 @@ export class Island extends Phaser.Scene {
   setWorld(tiles: readonly Tile[]) {
     this.tiles=tiles
     if (this.laidOut) this.drawTiles()
+  }
+
+  setMap(map: MapId) {
+    if (map===this.map) return
+    this.map=map
+    if (!this.laidOut) return
+    this.terrainLayer.setTexture('island-'+map)
+    this.shrine.setTexture(map==='blossom'?'harbor-save-shrine':'shrine-landmark')
+    this.scatterProps()
+    this.drawTiles()
+    this.paintOverlay()
+  }
+
+  get artReady() { return this.laidOut }
+
+  mapThumbnail(map: MapId, tiles: readonly Tile[]=peacefulIsland(), compact=false, transparent=false) {
+    if (!this.laidOut) return
+    const ctx=canvas(WORLD_W,WORLD_H)
+    ctx.imageSmoothingEnabled=false
+    const art=(key:string)=>this.textures.get(key).getSourceImage() as HTMLImageElement|HTMLCanvasElement
+    if (!transparent) ctx.drawImage(art('ocean'),0,0,WORLD_W,WORLD_H)
+    ctx.drawImage(art('island-'+map),0,0)
+    const objects: {key:string;x:number;y:number;scale:number;anchor:number}[]=[]
+    for (const tile of tiles) {
+      if (tile.ground===Ground.Autumn||tile.ground===Ground.Spring) {
+        const [x,y]=cellOrigin(tile.id)
+        const texture=tile.ground===Ground.Spring?'season-spring':'season-autumn'
+        ctx.drawImage(art(texture),x,y)
+      }
+      if (tile.item===Item.Empty) continue
+      const pose=propPose(tile,map)
+      const name=map==='blossom'?blossomSprite(tile.item,tile.variant):undefined
+      objects.push({key:name?'harbor-'+name:this.originalTexture(tile.item,tile.variant),
+        x:pose.x,y:pose.y,scale:pose.scale,anchor:name?1:.9})
+    }
+    if (map==='blossom') for (const [name,x,y,scale=1] of blossom.scenery) {
+      objects.push({key:'harbor-'+name,x,y,scale,anchor:1})
+    }
+    for (const [kind,{x,y}] of Object.entries(landmarks)) {
+      objects.push({key:kind==='shrine'&&map==='blossom'?'harbor-save-shrine':kind+'-landmark',x,y,scale:1,anchor:.92})
+    }
+    for (const {key,x,y,scale,anchor} of objects.sort((a,b)=>a.y-b.y)) {
+      const texture=art(key)
+      const width=Math.round(texture.width*scale),height=Math.round(texture.height*scale)
+      ctx.drawImage(texture,Math.round(x-width/2),Math.round(y-height*anchor),width,height)
+    }
+    if (!compact) return ctx.canvas.toDataURL()
+    const thumbnail=canvas(112,64)
+    thumbnail.imageSmoothingEnabled=false
+    thumbnail.drawImage(ctx.canvas,0,0,112,64)
+    return thumbnail.canvas.toDataURL()
   }
 
   setOverlay(overlay: Overlay | null) {
@@ -254,13 +325,28 @@ export class Island extends Phaser.Scene {
 
   static decorationKey(item: Item, variant: number) { return 'prop-' + item + '-' + variant }
 
-  private texture(item: Item, variant: number) {
+  private originalTexture(item: Item, variant: number) {
     const key=Island.decorationKey(item,variant)
     if (!this.textures.exists(key)) this.textures.addCanvas(key,sprite(item,variant))
     return key
   }
 
+  private texture(item: Item, variant: number) {
+    const name=this.map==='blossom'?blossomSprite(item,variant):undefined
+    return name?'harbor-'+name:this.originalTexture(item,variant)
+  }
+
   private scatterProps() {
+    this.dressing.clear(true,true)
+    this.swaying=[]
+    if (this.map==='blossom') {
+      for (const [name,x,y,scale=1,sway] of blossom.scenery) {
+        const image=this.add.image(x,y,'harbor-'+name).setOrigin(.5,1).setScale(scale).setDepth(y-1)
+        this.dressing.add(image)
+        if (sway) this.swaying.push({image,x})
+      }
+      return
+    }
     // Stage dressing sits between the editable plots and outside the payload.
     const props: [number,number,Item,number,number][] = [
       [58,104,Item.Pine,0,.68],[89,76,Item.Tree,0,.75],[107,59,Item.Pine,0,.71],
@@ -272,13 +358,13 @@ export class Island extends Phaser.Scene {
       [71,111,Item.Flowers,1,.63],[216,148,Item.Flowers,0,.68],[303,143,Item.Flowers,1,.72],
       [350,105,Item.Flowers,1,.61],[387,151,Item.Flowers,0,.58],[206,202,Item.Rock,0,.63],
     ]
-    props.forEach(([x,y,item,variant,scale]) => this.add.image(x,y,this.texture(item,variant))
-      .setOrigin(.5,.9).setScale(scale).setDepth(y-1))
+    props.forEach(([x,y,item,variant,scale]) => this.dressing.add(this.add.image(x,y,this.texture(item,variant))
+      .setOrigin(.5,.9).setScale(scale).setDepth(y-1)))
     const small: [number,number,number][]=[
       [59,138,29],[81,139,29],[124,113,130],[173,112,130],[354,165,83],
       [394,142,130],[324,157,29],
     ]
-    small.forEach(([x,y,frame]) => this.add.image(x,y,'tiny-town',frame).setOrigin(.5,.88).setScale(.75).setDepth(y))
+    small.forEach(([x,y,frame]) => this.dressing.add(this.add.image(x,y,'tiny-town',frame).setOrigin(.5,.88).setScale(.75).setDepth(y)))
   }
 
   private drawTiles() {
@@ -286,6 +372,7 @@ export class Island extends Phaser.Scene {
     for (const image of this.props.values()) image.destroy()
     this.props.clear()
     this.seasonal.clear(true,true)
+    this.autumnLeaves=this.tiles.filter(tile=>tile.ground===Ground.Autumn).length>20
     for (const tile of this.tiles) {
       if (tile.ground===Ground.Autumn || tile.ground===Ground.Spring) {
         const [left,top]=cellOrigin(tile.id)
@@ -302,8 +389,10 @@ export class Island extends Phaser.Scene {
   }
 
   private poseProp(image: Phaser.GameObjects.Image, tile: Tile) {
-    const {x,y,scale}=propPose(tile)
-    return image.setTexture(this.texture(tile.item,tile.variant)).setPosition(x,y).setOrigin(.5,.9).setScale(scale)
+    const {x,y,scale}=propPose(tile,this.map)
+    const key=this.texture(tile.item,tile.variant)
+    const managed=key.startsWith('harbor-')
+    return image.setTexture(key).setPosition(x,y).setOrigin(.5,managed?1:.9).setScale(scale)
   }
 
   private paintOverlay() {
@@ -434,7 +523,7 @@ export class Island extends Phaser.Scene {
     const dx=Number(any('d','arrowright'))-Number(any('a','arrowleft'))
     const dy=Number(any('s','arrowdown'))-Number(any('w','arrowup'))
     const previous=this.keeperPosition
-    if(active) this.keeperPosition=walkStep(this.tiles,previous,dx,dy,delta)
+    if(active) this.keeperPosition=walkStep(this.tiles,previous,dx,dy,delta,this.map)
     const {x,y}=this.keeperPosition
     if(active&&(dx||dy)) this.direction=dx<0?1:dx>0?2:dy<0?3:0
     const walking=x!==previous.x||y!==previous.y
@@ -445,7 +534,10 @@ export class Island extends Phaser.Scene {
     canvas.dataset.keeper=String(Math.round(x))+','+String(Math.round(y))
     this.weather.paint(time,this.cameras.main,this.motion,Boolean(this.overlay))
     this.shimmer.clear()
-    if (!this.motion || this.overlay) return
+    if (!this.motion || this.overlay) {
+      for (const {image,x} of this.swaying) image.x=x
+      return
+    }
     this.sea.tilePositionX=Math.floor(this.clock/430)
     this.sea.tilePositionY=Math.floor(this.clock/780)
     const second=this.clock/1000
@@ -457,12 +549,14 @@ export class Island extends Phaser.Scene {
     for (let i=0;i<5;i++) {
       const drift=(second*.37+i/5)%1
       const color=i%2===0?0xffefca:0xe6ecd7
-      this.shimmer.fillStyle(color,(1-drift)*.54).fillCircle(Math.round(130+drift*10),
-        Math.round(47-drift*17),Math.round(1+drift*3))
+      this.shimmer.fillStyle(color,(1-drift)*.54).fillCircle(Math.round((this.map==='blossom'?135:130)+drift*10),
+        Math.round((this.map==='blossom'?66:47)-drift*17),Math.round(1+drift*3))
     }
-    for (let i=0;i<6;i++) {
+    const cascades=this.map==='blossom'?blossom.falls:[{x:229,y:68,width:12,drop:14}]
+    for (const {x,y,width,drop} of cascades) for (let i=0;i<6;i++) {
       const drift=(second*1.4+i/6)%1
-      this.shimmer.fillStyle(0xcefaeb,(1-drift)*.78).fillRect(224+i*2,68+Math.floor(drift*14),1,2)
+      this.shimmer.fillStyle(0xcefaeb,(1-drift)*.78)
+        .fillRect(Math.round(x-width/2+i*width/6),y+Math.floor(drift*drop),1,2)
     }
     const waterGlints=[[218,86],[232,88],[267,148],[279,163],[258,186],[306,203],
       [47,187],[83,208],[139,222],[241,217],[381,210],[394,43],[260,94],[11,158]]
@@ -480,6 +574,23 @@ export class Island extends Phaser.Scene {
       const angle=second*1.4+index*Math.PI/2
       this.shimmer.fillStyle(0xdbfff6,.8).fillRect(Math.round(shrine.x+Math.cos(angle)*14),
         Math.round(shrine.y-16+Math.sin(angle)*4),1,1)
+    }
+    if (this.map==='blossom') for (const {image,x} of this.swaying) {
+      image.x=x+Math.round(Math.sin(second*.7+x)*.7)
+      if (image.texture.key!=='harbor-pink-blossom') continue
+      for (let i=0;i<7;i++) {
+        const drift=(second*.26+i/7)%1
+        const px=Math.round(x-14+i*4+Math.sin(drift*5+i)*5+drift*13)
+        const py=Math.round(image.y-26+drift*29)
+        const hues=this.autumnLeaves?[0xdb8e3e,0xf5d277]:[0xffb1d3,0xffdfdf]
+        this.shimmer.fillStyle(hues[i%2],(1-drift)*.9).fillRect(px,py,2,1)
+      }
+    }
+    if (this.map==='blossom'&&night) for (const [name,x,y,scale=1] of blossom.scenery) {
+      if (name!=='lamp'&&name!=='campfire') continue
+      const lightY=y-(name==='lamp'?8:6)*scale
+      this.shimmer.fillStyle(0xf8be63,night*.36).fillCircle(x,lightY,6)
+      this.shimmer.fillStyle(0xffec92,night*.55).fillCircle(x,lightY,3)
     }
   }
 }

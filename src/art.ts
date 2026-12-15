@@ -301,6 +301,20 @@ export function icon(name: string) {
     box(ctx,dark,9,1,5,14)
     box(ctx,pale,3,2,3,11)
     box(ctx,pale,10,2,3,11)
+  } else if (name === 'hammer') {
+    stroke(ctx,dark,[[2,14],[11,5]],5)
+    stroke(ctx,'#bd7a37',[[2,14],[11,5]],2)
+    poly(ctx,dark,[[4,3],[8,0],[16,7],[12,11]])
+    poly(ctx,'#b9c8cb',[[5,3],[8,1],[14,7],[12,9]])
+  } else if (name === 'book') {
+    poly(ctx,dark,[[0,2],[5,1],[8,3],[11,1],[16,2],[16,14],[11,13],[8,15],[5,13],[0,14]])
+    poly(ctx,pale,[[1,3],[5,2],[7,4],[7,13],[5,11],[1,12]])
+    poly(ctx,'#dfb980',[[9,4],[11,2],[15,3],[15,12],[11,11],[9,13]])
+  } else if (name === 'gear') {
+    for (const [x,y] of [[6,0],[6,12],[0,6],[12,6],[2,2],[10,2],[2,10],[10,10]]) box(ctx,dark,x,y,4,4)
+    oval(ctx,dark,8,8,7,7)
+    oval(ctx,'#a9c0bd',8,8,5,5)
+    oval(ctx,dark,8,8,2,2)
   } else if (name === 'erase') {
     poly(ctx,dark,[[0,10],[10,1],[15,5],[15,8],[7,15],[3,14]])
     poly(ctx,'#d88160',[[1,10],[10,2],[14,5],[5,13]])

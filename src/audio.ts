@@ -1,10 +1,12 @@
+import { random } from './pixel'
+
 const cueNotes = {
   save:[392,523,659], delete:[293,196], storm:[65,43], recover:[330,440,587,660],
   blocked:[247,185],
 } as const
 type Cue = keyof typeof cueNotes
 
-// Supply a licensed local URL to opt into an ambience loop.
+// A supplied local recording may replace the synthesized surf.
 export class IslandAudio {
   private context?: AudioContext
   private master?: GainNode
@@ -45,8 +47,8 @@ export class IslandAudio {
       }
       this.master!.gain.value=1
       await this.context.resume()
-      if (this.enabled&&this.ambienceUrl&&!this.loop) {
-        this.loop=this.startLoop(this.context,this.ambienceUrl,this.ambience!)
+      if (this.enabled&&!this.loop) {
+        this.loop=this.startLoop(this.context,this.ambience!)
           .catch(()=>{this.loop=undefined})
       }
     } catch {
@@ -74,13 +76,33 @@ export class IslandAudio {
     })
   }
 
-  private async startLoop(context: AudioContext,url: string,bus: GainNode) {
-    const response=await fetch(url)
-    if (!response.ok) throw new Error('Ambience unavailable.')
+  private async startLoop(context: AudioContext,bus: GainNode) {
+    let buffer: AudioBuffer
+    if (this.ambienceUrl) {
+      const response=await fetch(this.ambienceUrl)
+      if (!response.ok) throw new Error('Ambience unavailable.')
+      buffer=await context.decodeAudioData(await response.arrayBuffer())
+    } else {
+      buffer=context.createBuffer(1,12*12000,12000)
+      const samples=buffer.getChannelData(0)
+      const noise=random(1473)
+      for (let i=0;i<samples.length;i++) {
+        const phase=i/samples.length*Math.PI*2
+        const swell=(1-Math.cos(phase*3))*.5
+        samples[i]=(noise()*2-1)*swell*(.075+.035*Math.sin(phase))
+      }
+    }
     const source=context.createBufferSource()
-    source.buffer=await context.decodeAudioData(await response.arrayBuffer())
+    source.buffer=buffer
     source.loop=true
-    source.connect(bus)
+    if (this.ambienceUrl) source.connect(bus)
+    else {
+      const surf=context.createBiquadFilter()
+      surf.type='bandpass'
+      surf.frequency.value=470
+      surf.Q.value=.48
+      source.connect(surf).connect(bus)
+    }
     source.start()
   }
 }

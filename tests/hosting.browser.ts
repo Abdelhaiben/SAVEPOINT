@@ -24,7 +24,7 @@ test('production assets and working save load under a nested static URL',async({
     if (!address||typeof address==='string') throw new Error('Invalid preview address')
     const failed:string[]=[]
     page.on('response',response=>{if(!response.ok()) failed.push(response.url())})
-    await page.goto('http://127.0.0.1:'+address.port+'/preview/games/savepoint/')
+    await page.goto('http://127.0.0.1:'+address.port+'/preview/games/savepoint/#play')
     await page.getByRole('button',{name:'Save World'}).click()
     await expect(page.getByRole('status')).toHaveText('Memory A saved to both vaults.')
     await expect(page.locator('#local-status')).toHaveAttribute('data-state','saved')

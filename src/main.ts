@@ -2,6 +2,8 @@ import Phaser from 'phaser'
 import '@fontsource/pixelify-sans/700.css'
 import './style.css'
 import './xray-clarity.css'
+import './title-screen.css'
+import { cloud, ocean } from './terrain'
 import { hudVine, icon, sprite } from './art'
 import { Island, type CellState } from './island'
 import { IslandStorage, matchedHistory, prepareWorld, strategyNames, type Attempt, type VaultKind, type Strategy, type Experience } from './storage'
@@ -10,6 +12,7 @@ import { SessionStore, validateSession, type Session, type CapacityEvent } from 
 import { SnapshotTimeline } from './timeline'
 import { IslandAudio } from './audio'
 import { landmarks, vaultArt } from './landmarks'
+import { blossomSprite, defaultMap, mapNames, type MapId } from './map-definitions'
 import { Guardian, defaultGuardian, saveTips, type GuardianSettings } from './guardian'
 import { changesBetween, reclaimableHashes, recoveryStatus, retained, smartReferences, storageStates } from './xray-model'
 import {
@@ -28,7 +31,7 @@ const tools: { name: Tool; label: string; item?: Item }[] = [
   {name:'flowers',label:'Flowers',item:Item.Flowers}, {name:'path',label:'Path',item:Item.Path},
   {name:'erase',label:'Erase'},
 ]
-const icons = Object.fromEntries(['select','erase','save','sun','xray','pause','gem'].map(key=>[key,icon(key)]))
+const icons = Object.fromEntries(['select','erase','save','sun','xray','pause','gem','hammer','book','gear'].map(key=>[key,icon(key)]))
 get('app').style.setProperty('--hud-vine','url('+hudVine()+')')
 const picture = (url: string) => '<img alt="" draggable="false" src="' + url + '">'
 const artIcon = (item: Item) => {
@@ -48,7 +51,7 @@ get('hud').innerHTML = `
   <header class="hud-top">
     <div class="brand wood">${picture(icons.gem)}<h1>SAVEPOINT</h1></div>
     <div class="hud-actions">
-      <div class="day parchment">${picture(icons.sun)}<div><b id="day">Day 01</b><span id="scenario-name">Peaceful Island</span></div></div>
+      <div class="day parchment">${picture(icons.sun)}<div><b id="day">Day 01</b><span id="map-name">Blossom Harbor</span><span id="scenario-name" hidden>Peaceful Island</span></div></div>
       <button class="wood utility" id="xray" type="button" aria-pressed="false" aria-controls="drawer">
         ${picture(icons.xray)}<span>X-Ray</span>
       </button>
@@ -161,22 +164,50 @@ get('hud').innerHTML = `
       <div class="guardian-actions"><button type="button" id="guardian-repeat">Repeat tip</button>
       <button type="button" id="guardian-skip">Skip tip</button></div></div>
   </aside>
+  <dialog id="title-screen" aria-labelledby="title-logo">
+    <div class="title-landscape" aria-hidden="true">
+      <div class="title-clouds"></div>
+      <img id="title-island" alt="">
+      <img class="title-keeper" alt="" src="${import.meta.env.BASE_URL}art/characters/menu-keeper.png">
+    </div>
+    <div class="title-content">
+      <header class="title-brand">
+        ${picture(icons.gem)}
+        <h1 id="title-logo" class="wood">SAVEPOINT</h1>
+        <p class="parchment">The Island Backup Adventure</p>
+      </header>
+      <nav class="title-actions" aria-label="Main menu">
+        <button type="button" class="parchment title-primary" data-title-mode="adventure" autofocus>${picture(icons.gem)}Play Adventure</button>
+        <button type="button" class="parchment" data-title-mode="sandbox">${picture(icons.hammer)}Play Sandbox</button>
+        <button type="button" class="parchment" data-title-mode="demo">${picture(icons.book)}Classroom Demo</button>
+        <button type="button" class="parchment" id="title-settings">${picture(icons.gear)}Settings</button>
+        <button type="button" class="title-continue" id="title-continue" hidden>Continue saved island</button>
+      </nav>
+    </div>
+  </dialog>
   <dialog class="game-dialog parchment journey" id="journey-dialog" aria-labelledby="journey-title">
     <h2 id="journey-title">The Storage Adventure</h2>
     <p id="journey-current"></p>
-    <fieldset class="strategy-grid"><legend>Choose your backup strategy</legend>
+    <fieldset class="map-picker"><legend>Choose an environment</legend>
+      ${Object.entries(mapNames).map(([id,name])=>`<label>
+        <input type="radio" name="journey-map" value="${id}">
+        <img data-map-preview="${id}" alt="" draggable="false"><b>${name}</b>
+      </label>`).join('')}
+    </fieldset>
+    <fieldset id="journey-strategies" class="strategy-grid"><legend>Choose your backup strategy</legend>
       ${(['copy','smart','comparison'] as const).map(kind=>`<label class="${kind}">
         <input type="radio" name="journey-strategy" value="${kind}">${picture(kind==='comparison'?icons.gem:vaultArt(kind==='smart').toDataURL())}
         <b>${strategyNames[kind]}</b><small>${kind==='copy'?'Store the entire island at every save.':kind==='smart'?'Store a baseline first. Reuse identical blocks afterward.':'Send identical island data to both vaults.'}</small></label>`).join('')}
     </fieldset>
     <div class="journey-options">
-      <label>Island <select id="journey-island"><option value="peaceful">Peaceful Island</option><option value="chaos">Island of Chaos</option></select></label>
+      <label>Workload <select id="journey-island"><option value="peaceful">Peaceful Island</option><option value="chaos">Island of Chaos</option></select></label>
       <label>Capacity <select id="journey-capacity">${capacities.map(capacity=>'<option value="'+capacity+'">'+(capacity===Infinity?'Unlimited':capacity+' blocks')+'</option>').join('')}</select></label>
     </div>
     <div class="dialog-actions">
       <button class="wood" id="begin-adventure" type="button">Adventure</button><button class="plain-action" id="begin-sandbox" type="button">Sandbox</button>
       <button class="plain-action" id="journey-continue" type="button">Continue</button><button class="plain-action" id="journey-settings" type="button">Settings</button>
       <button class="plain-action" id="run-demo" type="button">Run guided demo</button>
+      <button class="plain-action" id="journey-back" type="button" hidden>Back to main menu</button>
     </div>
     <p class="journey-note">The optional Comparison demo attempts three scheduled saves, then pauses for your recovery decision.</p>
   </dialog>
@@ -202,6 +233,7 @@ get('hud').innerHTML = `
       <button class="wood" id="resume" type="button" autofocus>Resume</button>
       <button class="plain-action" id="menu-results" type="button">Read results</button>
       <button class="plain-action" id="reset" type="button">Reset scenario</button>
+      <button class="plain-action" id="open-title" type="button">Main menu</button>
     </div>
   </dialog>
   <dialog class="game-dialog parchment" id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-message">
@@ -225,6 +257,7 @@ let world = peacefulIsland()
 let visualDay=0
 let storage = new IslandStorage(DEFAULT_CAPACITY)
 let scenario: Scenario = 'peaceful'
+let map: MapId=defaultMap
 let experience: Experience='adventure'
 let preStorm: readonly string[]|undefined
 let capacityHistory: CapacityEvent[]=[]
@@ -243,7 +276,8 @@ let busy = false
 let appliedRound: 0 | 1 | 2 = 0
 let chosenCell: number | null = null
 let selectedVersion = 'working'
-const timeline=new SnapshotTimeline(get('snapshot-timeline'),id=>{selectedVersion=id;updateXray()})
+const timeline=new SnapshotTimeline(get('snapshot-timeline'),id=>{selectedVersion=id;updateXray()},
+  tiles=>island.mapThumbnail(map,tiles,true))
 let workingHashes: readonly string[] = []
 let workingDigest = ''
 let workingCurrent = false
@@ -337,7 +371,8 @@ function updateObjective() {
   paintDay()
   paintObservatory()
   get('scenario-name').textContent=scenarioNames[scenario]
-  get('xray-scenario').textContent=scenarioNames[scenario]+' • block view'
+  get('map-name').textContent=mapNames[map]
+  get('xray-scenario').textContent=mapNames[map]+' · '+scenarioNames[scenario]
   const goal=get('goal')
   const guide=get<HTMLButtonElement>('guide')
   const storm=get<HTMLButtonElement>('storm')
@@ -430,6 +465,7 @@ async function save(fromDemo=false) {
 
 function setBusy(pending: boolean) {
   busy=pending
+  get('title-screen').querySelectorAll<HTMLButtonElement>('button').forEach(button=>button.disabled=pending)
   get<HTMLButtonElement>('save').disabled=pending||demo.active
   get<HTMLButtonElement>('pause').disabled=pending
   updateObjective()
@@ -474,7 +510,7 @@ function updateXray() {
   const ready=hashes.length>0&&(!changes||Boolean(against))
   island.setOverlay({ states:ready?states:[], selected:chosenCell,
     changedOnly:changes&&ready&&get<HTMLInputElement>('changed-only').checked })
-  timeline.paint(attempts,storage,selectedVersion)
+  if (island.artReady) timeline.paint(attempts,storage,selectedVersion)
   get('compare-baseline-row').hidden=!changes
   get('changed-only-row').hidden=!changes
   get('reclaim-row').hidden=!live||lens!=='smart'||!retained(storage.smart.points,chosen)
@@ -620,7 +656,8 @@ function paintBlockDetail(view: string, lens: VaultKind, chosen: Attempt | undef
       if (value&&value.item!==Item.Empty) {
         const image=new Image()
         image.alt=''
-        image.src=sprite(value.item,value.variant).toDataURL()
+        const name=map==='blossom'?blossomSprite(value.item,value.variant):undefined
+        image.src=name?import.meta.env.BASE_URL+'art/blossom/'+name+'.png':sprite(value.item,value.variant).toDataURL()
         preview.prepend(image)
       }
       if (value) preview.classList.add('ground-'+Ground[value.ground].toLowerCase())
@@ -864,6 +901,34 @@ const menu=get<HTMLDialogElement>('menu-dialog')
 const confirmDialog=get<HTMLDialogElement>('confirm-dialog')
 const report=get<HTMLDialogElement>('results-dialog')
 const journey=get<HTMLDialogElement>('journey-dialog')
+const titleScreen=get<HTMLDialogElement>('title-screen')
+type TitleMode=Experience|'demo'
+
+function enterIsland() {
+  titleScreen.close()
+  history.replaceState(null,'','#play')
+}
+
+get('title-continue').addEventListener('click',()=>{
+  enterIsland()
+  get('save').focus()
+})
+get('title-settings').addEventListener('click',openSettings)
+get('open-title').addEventListener('click',()=>{
+  menu.close()
+  stopDemo()
+  toggleXray(false)
+  get('title-continue').hidden=false
+  get('title-continue').textContent='Continue island'
+  history.replaceState(null,'',location.pathname+location.search)
+  titleScreen.showModal()
+})
+titleScreen.addEventListener('cancel',event=>event.preventDefault())
+titleScreen.style.setProperty('--title-ocean','url('+ocean().toDataURL()+')')
+titleScreen.style.setProperty('--title-cloud','url('+cloud().toDataURL()+')')
+titleScreen.querySelector<HTMLImageElement>('.title-keeper')!.addEventListener('error',event=>{
+  (event.currentTarget as HTMLImageElement).hidden=true
+})
 let onConfirm: (()=>void) | undefined
 
 function latestRetained(kind:VaultKind) {
@@ -879,14 +944,45 @@ function rememberCapacity(kind:CapacityEvent['kind'],id:string) {
   capacityHistory.push({kind,id,copy:storage.copy.used,smart:storage.smart.used})
 }
 
-get('adventure-menu').addEventListener('click',()=>{
+function openJourney(mode?:TitleMode) {
   if (busy) return
   stopDemo()
-  get('journey-current').textContent=scenarioNames[scenario]+' · '+strategyNames[storage.strategy]
+  journey.classList.toggle('from-title',Boolean(mode))
+  get('journey-title').textContent=mode==='demo'?'Classroom Demo':mode==='sandbox'?'Sandbox Setup':
+    mode==='adventure'?'Adventure Setup':'The Storage Adventure'
+  get('begin-adventure').hidden=Boolean(mode&&mode!=='adventure')
+  get('begin-sandbox').hidden=Boolean(mode&&mode!=='sandbox')
+  get('run-demo').hidden=Boolean(mode&&mode!=='demo')
+  get('journey-strategies').hidden=mode==='demo'
+  get('journey-continue').hidden=Boolean(mode)
+  get('journey-settings').hidden=Boolean(mode)
+  get('journey-back').hidden=!mode
+  journey.querySelector<HTMLElement>('.journey-note')!.hidden=Boolean(mode&&mode!=='demo')
+  get('journey-current').textContent=mapNames[map]+' · '+scenarioNames[scenario]+' · '+strategyNames[storage.strategy]
   get<HTMLSelectElement>('journey-island').value=scenario
   get<HTMLSelectElement>('journey-capacity').value=String(storage.copy.capacity)
   journey.querySelector<HTMLInputElement>('input[value="comparison"]')!.checked=true
+  journey.querySelector<HTMLInputElement>('input[name="journey-map"][value="'+map+'"]')!.checked=true
+  paintMapPreviews()
   journey.showModal()
+}
+get('adventure-menu').addEventListener('click',()=>openJourney())
+titleScreen.querySelectorAll<HTMLButtonElement>('[data-title-mode]').forEach(button=>{
+  button.addEventListener('click',()=>openJourney(button.dataset.titleMode as TitleMode))
+})
+get('journey-back').addEventListener('click',()=>journey.close())
+function paintMapPreviews() {
+  for (const image of journey.querySelectorAll<HTMLImageElement>('img[data-map-preview]')) {
+    if (image.hasAttribute('src')) continue
+    const preview=island.mapThumbnail(image.dataset.mapPreview as MapId)
+    if (preview) image.src=preview
+  }
+}
+game.events.on('map-previews-ready',()=>{
+  const preview=island.mapThumbnail(defaultMap,undefined,false,true)
+  if (preview) get<HTMLImageElement>('title-island').src=preview
+  if (journey.open) paintMapPreviews()
+  if (xray) updateXray()
 })
 get('journey-continue').addEventListener('click',()=>journey.close())
 get('journey-settings').addEventListener('click',()=>{journey.close();openSettings()})
@@ -894,14 +990,15 @@ function startJourney(mode:Experience, guided=false) {
   const next=get<HTMLSelectElement>('journey-island').value as Scenario
   const capacity=Number(get<HTMLSelectElement>('journey-capacity').value)
   const strategy=guided?'comparison':journey.querySelector<HTMLInputElement>('input[name="journey-strategy"]:checked')!.value as Strategy
-  journey.close()
+  const environment=journey.querySelector<HTMLInputElement>('input[name="journey-map"]:checked')!.value as MapId
+  if (!titleScreen.open) journey.close()
   requestReset(next,capacity,strategy,mode,guided?()=>{
     demo.active=true
     demo.index=0
     demo.paused=true
     get('demo-tray').hidden=false
     paintDemo()
-  }:undefined)
+  }:undefined,environment)
 }
 get('begin-adventure').addEventListener('click',()=>startJourney('adventure'))
 get('begin-sandbox').addEventListener('click',()=>startJourney('sandbox'))
@@ -1131,6 +1228,8 @@ function openSettings() {
     paintDemo()
   }
   get('paused-scenario').textContent=scenarioNames[scenario]+' · Paused'
+  menu.classList.toggle('title-settings',titleScreen.open)
+  get('resume').textContent=titleScreen.open?'Back to main menu':'Resume'
   get<HTMLSelectElement>('scenario-choice').value=scenario
   get<HTMLSelectElement>('capacity-choice').value=String(storage.copy.capacity)
   menu.showModal()
@@ -1189,11 +1288,16 @@ get('free-build').addEventListener('click',()=>{
   get('save').focus()
 })
 
-function requestReset(next: Scenario, capacity: number, strategy=storage.strategy, mode=experience, after?:()=>void) {
+function requestReset(next: Scenario, capacity: number, strategy=storage.strategy, mode=experience, after?:()=>void, environment=map) {
   if (menu.open) menu.close()
   if (report.open) report.close()
   confirmAction('Start '+scenarioNames[next]+'?', 'Resetting replaces the working island and clears all memories in both vaults.',
-    'Start island', ()=>{resetScenario(next,capacity,strategy,mode);after?.()})
+    'Start island', ()=>{
+      if (journey.open) journey.close()
+      if (titleScreen.open) enterIsland()
+      resetScenario(next,capacity,strategy,mode,environment)
+      after?.()
+    })
 }
 
 get('reset').addEventListener('click',()=>requestReset(get<HTMLSelectElement>('scenario-choice').value as Scenario,
@@ -1201,16 +1305,17 @@ get('reset').addEventListener('click',()=>requestReset(get<HTMLSelectElement>('s
 get('replay').addEventListener('click',()=>requestReset(scenario,storage.copy.capacity))
 get('next-island').addEventListener('click',()=>requestReset(scenario==='peaceful'?'chaos':'peaceful',storage.copy.capacity))
 
-function resetScenario(next: Scenario, capacity: number, strategy:Strategy, mode:Experience) {
+function resetScenario(next: Scenario, capacity: number, strategy:Strategy, mode:Experience, environment:MapId) {
   stopDemo()
   get('demo-tray').hidden=true
   guardian.reset()
   scenario=next
+  map=environment
   experience=mode
   if (mode==='sandbox') configureGuardian({...guardianSettings,enabled:false})
   capacityHistory=[]
   preStorm=undefined
-  document.title='SAVEPOINT · '+scenarioNames[next]
+  document.title='SAVEPOINT · '+mapNames[map]
   storage=new IslandStorage(capacity,strategy)
   attempts.length=0
   reclaimed={}
@@ -1225,6 +1330,7 @@ function resetScenario(next: Scenario, capacity: number, strategy:Strategy, mode
   world=peacefulIsland()
   toggleXray(false)
   collapseDrawer(false)
+  island.setMap(map)
   island.resetWeather()
   island.resetKeeper()
   visualDay=0
@@ -1316,7 +1422,7 @@ let pending=false
 function captureSession(): Session {
   return {
     world:encodeWorld(world),scenario,strategy:storage.strategy,experience,capacityHistory:[...capacityHistory],capacity:storage.copy.capacity,vaults:storage.archive(),
-    attempts:[...attempts],settings:{sound:soundChoice.checked,motion:reduceMotion.checked,guardian:guardianSettings},
+    attempts:[...attempts],settings:{sound:soundChoice.checked,motion:reduceMotion.checked,guardian:guardianSettings,map},
     progress:{round:appliedRound,storm:stormCalled,damaged,scars:[...scars],freeBuild,recovery,preStorm},
   }
 }
@@ -1370,11 +1476,13 @@ async function resumeSession() {
       storage=loaded.storage
       attempts.push(...saved.attempts)
       scenario=saved.scenario
+      map=saved.settings.map??'classic'
+      island.setMap(map)
       experience=saved.experience
       configureGuardian(saved.settings.guardian??{...defaultGuardian})
       preStorm=saved.progress.preStorm
       capacityHistory=saved.capacityHistory??[]
-      document.title='SAVEPOINT · '+scenarioNames[scenario]
+      document.title='SAVEPOINT · '+mapNames[map]
       soundChoice.checked=saved.settings.sound
       audio.setEnabled(soundChoice.checked)
       reduceMotion.checked=saved.settings.motion
@@ -1388,6 +1496,7 @@ async function resumeSession() {
       island.restoreScars(scars)
       changedWorld()
       localState('saved','Saved in this browser.')
+      get('title-continue').hidden=false
     } else localState('ready','Local saving is ready.')
   } catch {
     protectedSession=true
@@ -1397,5 +1506,6 @@ async function resumeSession() {
     setBusy(false)
   }
 }
+if (location.hash!=='#play') titleScreen.showModal()
 void resumeSession()
 

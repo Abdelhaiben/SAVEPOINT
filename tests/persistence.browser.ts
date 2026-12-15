@@ -7,7 +7,7 @@ const memory=(page: Page)=>page.getByLabel('Block map')
 
 test('reload preserves the working plot, settings, mission progress, both vaults, and recovery',async({page})=>{
   await page.setViewportSize({width:1280,height:720})
-  await page.goto('/')
+  await page.goto('/#play')
   await action(page,'Save World').click()
   await expect(page.getByRole('status')).toHaveText('Memory A saved to both vaults.')
   await action(page,'Plant the garden').click()
@@ -71,7 +71,7 @@ test('reload preserves the working plot, settings, mission progress, both vaults
 })
 
 test('rejects a corrupt local session and requires confirmed reset before replacing it',async({page})=>{
-  await page.goto('/')
+  await page.goto('/#play')
   await action(page,'Save World').click()
   await durable(page)
   await page.evaluate(()=>new Promise<void>((resolve,reject)=>{

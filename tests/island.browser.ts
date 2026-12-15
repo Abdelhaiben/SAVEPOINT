@@ -8,7 +8,7 @@ test('Peaceful demonstration and X-Ray at projector size',async({page})=>{
   page.on('pageerror',error=>errors.push(error.message))
   page.on('console',msg=>{if(msg.type()==='error') errors.push(msg.text()+' '+msg.location().url)})
   await page.setViewportSize({width:1280,height:720})
-  await page.goto('/')
+  await page.goto('/#play')
   await expect(page.locator('canvas')).toBeVisible()
   await expect(page.getByRole('heading',{name:'SAVEPOINT'})).toBeVisible()
   await expect(page.getByText('Storage X-Ray',{exact:true})).toBeHidden()
@@ -59,7 +59,7 @@ test('Peaceful demonstration and X-Ray at projector size',async({page})=>{
 
 test('desktop edit changes an actual block, and erase reuses the original',async({page})=>{
   await page.setViewportSize({width:1440,height:900})
-  await page.goto('/')
+  await page.goto('/#play')
   await expect(page.locator('canvas')).toBeVisible()
   await page.getByRole('button',{name:'Save World'}).click()
   await expect(page.getByRole('status')).toHaveText('Memory A saved to both vaults.')
@@ -85,7 +85,7 @@ test('desktop edit changes an actual block, and erase reuses the original',async
 test('portrait touch can edit and inspect the island',async({browser,baseURL})=>{
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,baseURL})
   const page=await context.newPage()
-  await page.goto('/')
+  await page.goto('/#play')
   await expect(page.locator('canvas')).toBeVisible()
   await page.getByRole('button',{name:'Save World'}).tap()
   await expect(page.getByRole('status')).toHaveText('Memory A saved to both vaults.')

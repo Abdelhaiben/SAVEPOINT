@@ -10,7 +10,7 @@ async function capture(page:Page,name:string) {
 }
 
 async function showPeacefulHistory(page:Page) {
-  await page.goto('/')
+  await page.goto('/#play')
   for (const [edit,memory] of [['','A'],['Plant the garden','B'],['Prepare the festival','C']]) {
     if (edit) await button(page,edit).click()
     await button(page,'Save World').click()

@@ -1,33 +1,5 @@
-import { sprite } from './art'
-import { canvas } from './pixel'
-import { center, propPose, terrain, WORLD_W, WORLD_H } from './terrain'
-import { decodeWorld, Ground, Item, type Tile } from './world'
+import { decodeWorld, type Tile } from './world'
 import type { Attempt, IslandStorage, VaultKind } from './storage'
-
-let base: HTMLCanvasElement | undefined
-function thumbnail(tiles: readonly Tile[]) {
-  const ctx=canvas(112,64)
-  ctx.fillStyle='#246777'
-  ctx.fillRect(0,0,112,64)
-  ctx.imageSmoothingEnabled=false
-  ctx.translate(3,3)
-  ctx.scale(.25,.25)
-  ctx.drawImage(base??=terrain(),0,0,WORLD_W,WORLD_H)
-  for (const tile of tiles) {
-    if (tile.ground!==Ground.Autumn&&tile.ground!==Ground.Spring) continue
-    const [x,y]=center(tile.id)
-    ctx.fillStyle=tile.ground===Ground.Autumn?'#d0a34580':'#a0d27380'
-    ctx.fillRect(x-13,y-4,26,9)
-  }
-  const visible=tiles.filter(tile=>tile.item!==Item.Empty).map(tile=>({tile,pose:propPose(tile)}))
-  visible.sort((a,b)=>a.pose.y-b.pose.y)
-  for (const {tile,pose} of visible) {
-    const art=sprite(tile.item,tile.variant)
-    const w=art.width*pose.scale,h=art.height*pose.scale
-    ctx.drawImage(art,pose.x-w*.5,pose.y-h*.9,w,h)
-  }
-  return ctx.canvas.toDataURL()
-}
 
 const kinds=['copy','smart'] as const
 
@@ -38,7 +10,8 @@ export class SnapshotTimeline {
   private readonly cards=new Map<string,HTMLButtonElement>()
   private readonly previews=new Map<string,Promise<string>>()
 
-  constructor(private readonly strip: HTMLElement, select: (id:string)=>void) {
+  constructor(private readonly strip: HTMLElement, select: (id:string)=>void,
+    private readonly thumbnail: (tiles:readonly Tile[])=> string|undefined) {
     strip.addEventListener('click',event=>{
       const button=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-snapshot]')
       if (button?.dataset.snapshot) select(button.dataset.snapshot)
@@ -98,7 +71,11 @@ export class SnapshotTimeline {
       const point=storage[kind].points.find(entry=>entry.id===id)!
       let image=this.previews.get(point.digest)
       if (!image) {
-        image=storage[kind].restore(id).then(bytes=>thumbnail(decodeWorld(bytes)))
+        image=storage[kind].restore(id).then(bytes=>{
+          const preview=this.thumbnail(decodeWorld(bytes))
+          if (!preview) throw new Error('Island art is still loading.')
+          return preview
+        })
         this.previews.set(point.digest,image)
         if (this.previews.size>12) this.previews.delete(this.previews.keys().next().value!)
       }

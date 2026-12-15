@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 test('Keeper, day controls and receipt-driven Observatory at 1440×900',async({page})=>{
   await page.setViewportSize({width:1440,height:900})
   await page.emulateMedia({reducedMotion:'no-preference'})
-  await page.goto('/')
+  await page.goto('/#play')
   const canvas=page.locator('canvas')
   await expect(canvas).toHaveAttribute('data-keeper','165,124')
   await page.keyboard.down('d')
@@ -48,7 +48,7 @@ test('portrait X-Ray links sections and direct map selection',async({browser,bas
   const context=await browser.newContext({baseURL,viewport:{width:390,height:844},isMobile:true,hasTouch:true})
   try {
     const page=await context.newPage()
-    await page.goto('/')
+    await page.goto('/#play')
     await page.getByRole('button',{name:'Save World'}).tap()
     await expect(page.getByRole('status')).toContainText('Memory A saved')
     await page.getByRole('button',{name:'X-Ray',exact:true}).tap()
