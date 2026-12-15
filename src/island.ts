@@ -5,6 +5,7 @@ import { CELL_H, CELL_W, cellAt, cellOrigin, center, cloud, GRID_LEFT, GRID_TOP,
 import { editTile, Ground, Item, peacefulIsland, SIDE, TILE_COUNT, type Tile, type Tool } from './world'
 import { IslandWeather, seasonalArt } from './weather'
 import { keeperStart,walkStep } from './keeper'
+import { storyPath, type StoryPoint } from './story-path'
 import { landmarks,vaultArt,shrineArt,visualFill,vaultBanner } from './landmarks'
 import type { CellState } from './xray-model'
 import { blossom, blossomSprite, defaultMap, type MapId } from './map-definitions'
@@ -32,6 +33,11 @@ export class Island extends Phaser.Scene {
   private keeper!: Phaser.GameObjects.Sprite
   private keeperPosition={...keeperStart}
   private direction=0
+  private storyRoute: StoryPoint[]=[]
+  private storyCamera?: {focus:StoryPoint; zoom:number; follow:boolean}
+  private storyMark?: {point:StoryPoint;color:number}
+  private effectsTime=0
+  private storyStorm=false
   private vaultGfx?: Phaser.GameObjects.Graphics[]
   private vaultDecor: Record<'copy'|'smart',{setAlpha(value:number):unknown}[]>={copy:[],smart:[]}
   private inactiveVault: 'copy'|'smart'|null=null
@@ -291,6 +297,28 @@ export class Island extends Phaser.Scene {
     this.direction=0
     delete this.game.canvas.dataset.visualDay
   }
+  directStory(focus: StoryPoint, zoom:number, destination?: StoryPoint, mark?:number) {
+    this.storyCamera={focus,zoom,follow:Boolean(destination)}
+    this.storyRoute=destination?storyPath(this.tiles,this.keeperPosition,destination):[]
+    this.storyMark=mark===undefined?undefined:{point:focus,color:mark}
+    this.clearKeys()
+    if (this.laidOut&&!this.motion) this.layout()
+  }
+  finishStoryWalk() {
+    const destination=this.storyRoute.at(-1)
+    if (destination) this.keeperPosition={...destination}
+    this.storyRoute=[]
+  }
+  get storyWalking() { return this.storyRoute.length>0 }
+  clearStoryDirection() {
+    this.storyCamera=undefined
+    this.storyMark=undefined
+    this.storyRoute=[]
+    this.storyStorm=false
+    this.pauseScene(false)
+    if(this.laidOut) this.layout()
+  }
+  setStoryStorm(value:boolean) { this.storyStorm=value }
   private paintVaults() {
     for (const kind of ['copy','smart'] as const) {
       for (const object of this.vaultDecor[kind]) object.setAlpha(this.inactiveVault===kind?.32:1)
@@ -314,13 +342,13 @@ export class Island extends Phaser.Scene {
   }
 
   setMotion(enabled: boolean) { this.motion=enabled }
-  showStorm(damaged: readonly number[]) { this.weather?.storm(this.time.now,damaged) }
+  showStorm(damaged: readonly number[]) { this.weather?.storm(this.effectsTime,damaged) }
   restoreScars(scars: readonly number[]) {
     this.savedScars=scars
     this.weather?.storm(-Infinity,scars)
   }
   repairPlot(id: number) { this.weather?.repair(id) }
-  showRecovery() { this.weather?.recover(this.time.now) }
+  showRecovery() { this.weather?.recover(this.effectsTime) }
   resetWeather() { this.weather?.reset() }
 
   static decorationKey(item: Item, variant: number) { return 'prop-' + item + '-' + variant }
@@ -523,17 +551,46 @@ export class Island extends Phaser.Scene {
     const dx=Number(any('d','arrowright'))-Number(any('a','arrowleft'))
     const dy=Number(any('s','arrowdown'))-Number(any('w','arrowup'))
     const previous=this.keeperPosition
-    if(active) this.keeperPosition=walkStep(this.tiles,previous,dx,dy,delta,this.map)
+    if (active&&this.storyCamera&&this.storyRoute.length) {
+      let budget=Math.min(delta,50)*.048
+      while (budget>0&&this.storyRoute.length) {
+        const next=this.storyRoute[0]
+        const from=this.keeperPosition
+        const x=next.x-from.x,y=next.y-from.y,distance=Math.hypot(x,y)
+        if (distance) this.direction=x<-.1?1:x>.1?2:y<0?3:0
+        if (distance<=budget) {
+          this.keeperPosition=next
+          this.storyRoute.shift()
+        } else this.keeperPosition={x:from.x+x*budget/distance,y:from.y+y*budget/distance}
+        budget-=distance
+      }
+    } else if(active&&!this.storyCamera) this.keeperPosition=walkStep(this.tiles,previous,dx,dy,delta,this.map)
     const {x,y}=this.keeperPosition
-    if(active&&(dx||dy)) this.direction=dx<0?1:dx>0?2:dy<0?3:0
+    if(active&&!this.storyCamera&&(dx||dy)) this.direction=dx<0?1:dx>0?2:dy<0?3:0
     const walking=x!==previous.x||y!==previous.y
     if(walking&&this.motion) this.keeper.play('keeper-walk-'+this.direction,true)
     else this.keeper.stop().setFrame(this.direction*4)
     const breath=active&&!walking&&this.motion&&Math.floor(this.clock/520)%5===3?1:0
     this.keeper.setPosition(Math.round(x),Math.round(y)-breath).setDepth(y+.05)
     canvas.dataset.keeper=String(Math.round(x))+','+String(Math.round(y))
-    this.weather.paint(time,this.cameras.main,this.motion,Boolean(this.overlay))
+    if (!this.paused) this.effectsTime+=delta
+    this.weather.paint(this.effectsTime,this.cameras.main,this.motion,Boolean(this.overlay),this.storyStorm)
+    if (active&&this.storyCamera&&this.motion) {
+      const shot=this.storyCamera
+      const focus=shot.follow&&this.storyRoute.length?this.keeperPosition:shot.focus
+      const wide=camera.width>650
+      const fit=Math.min(camera.width/WORLD_W,camera.height/WORLD_H)
+      const zoom=fit*(wide?shot.zoom:1)
+      const blend=1-Math.exp(-delta/490)
+      camera.setZoom(camera.zoom+(zoom-camera.zoom)*blend).centerOn(
+        wide?camera.midPoint.x+(focus.x-camera.midPoint.x)*blend:WORLD_W/2,
+        wide?camera.midPoint.y+(focus.y-camera.midPoint.y)*blend:WORLD_H/2)
+    }
     this.shimmer.clear()
+    if (this.storyMark) {
+      const {point,color}=this.storyMark
+      this.shimmer.lineStyle(1,color,.75).strokeEllipse(point.x,point.y,36,12)
+    }
     if (!this.motion || this.overlay) {
       for (const {image,x} of this.swaying) image.x=x
       return

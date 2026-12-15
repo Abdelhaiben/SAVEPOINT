@@ -59,7 +59,7 @@ export class IslandWeather {
     this.marks.clear()
   }
 
-  paint(now: number, camera: Phaser.Cameras.Scene2D.Camera, motion: boolean, xray: boolean) {
+  paint(now: number, camera: Phaser.Cameras.Scene2D.Camera, motion: boolean, xray: boolean, sustained=false) {
     this.wash.clear()
     this.marks.clear()
     if (xray) return
@@ -71,8 +71,8 @@ export class IslandWeather {
     })
 
     const elapsed=now-this.stormAt
-    if (elapsed < 2050) {
-      const fade=Math.min(1,(2050-elapsed)/550)
+    if (elapsed < 2050 || sustained) {
+      const fade=sustained?1:Math.min(1,(2050-elapsed)/550)
       const w=camera.width/camera.zoom
       const h=camera.height/camera.zoom
       const left=camera.midPoint.x-w/2

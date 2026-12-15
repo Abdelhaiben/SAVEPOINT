@@ -1,0 +1,244 @@
+{
+  "title": "The Village That Remembered",
+  "voice": "User-supplied Island Keeper recordings (dialogue verification pending)",
+  "defaultScenario": "Peaceful Island",
+  "strategy": "Comparison",
+  "capacityPerVault": 160,
+  "music": {
+    "menu": "music/a-world-worth-saving.mp3",
+    "peace": "music/memories-in-bloom.mp3",
+    "storm": "music/when-the-sky-fell.mp3",
+    "ending": "music/home-again.mp3",
+    "ambience": "sfx/village-ambience.mp3"
+  },
+  "scenes": [
+    {
+      "id": "01-welcome",
+      "title": "A village worth remembering",
+      "voice": "voice/01-welcome.mp3",
+      "subtitle": "Welcome to my little village. We live between the sea and the stars. Every day, we make this place a little more our own.",
+      "durationSeconds": 8.281,
+      "music": "menu",
+      "action": "slow reveal; camera follows Keeper from a safe spawn to village path; sunrise",
+      "guard": "fresh isolated story session; no saves yet",
+      "holdAfterSeconds": 1.2,
+      "reviewStatus": "pending-listening-check",
+      "sourceRecording": "masters/audio one.mp3"
+    },
+    {
+      "id": "02-village",
+      "title": "Life on the island",
+      "voice": "voice/02-village.mp3",
+      "subtitle": "This is my home, and over here is our garden. We plant flowers, build houses, and make new memories. But nothing stays the same forever.",
+      "durationSeconds": 9.953,
+      "music": "peace",
+      "action": "walk along validated path past cottage and garden; pause at garden",
+      "guard": "fresh island; no encoded edit yet",
+      "holdAfterSeconds": 1.2,
+      "reviewStatus": "pending-listening-check",
+      "sourceRecording": "masters/ElevenLabs_2026-12-15T07_16_31_village_gen_s50_sim75_v4.mp3"
+    },
+    {
+      "id": "03-magic",
+      "title": "The memory crystal",
+      "voice": "voice/03-magic.mp3",
+      "subtitle": "Luckily, we have a little magic. This crystal remembers our village exactly as it was. We call each saved memory a snapshot.",
+      "durationSeconds": 9.326,
+      "music": "peace",
+      "action": "walk to shrine; pulse and highlight shrine, then pan toward two vaults",
+      "guard": "working world ready; both vaults empty",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        0,
+        9.296
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    },
+    {
+      "id": "04-first-memory",
+      "title": "Our first memory",
+      "voice": "voice/04-first-memory.mp3",
+      "subtitle": "Our first memory is safe. Both vaults needed the entire village. Sixty-four blocks in each. Now we have a place in time we can return to.",
+      "durationSeconds": 9.848,
+      "music": "peace",
+      "action": "invoke existing save action A once; wait for receipts; show both vault meters and A retained",
+      "guard": "A accepted by both; each uses 64 blocks; capacity 160 each",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        9.296,
+        19.115
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    },
+    {
+      "id": "05-garden",
+      "title": "A new day",
+      "voice": "voice/05-garden.mp3",
+      "subtitle": "The next day, we worked in our garden. Our village looks a little different, but only four of its sixty-four blocks have changed.",
+      "durationSeconds": 7.889,
+      "music": "peace",
+      "action": "execute existing guided Peaceful B garden edits; walk toward affected plots; highlight changed plots in Change View",
+      "guard": "actual A to working diff is 4; no B attempt yet",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        19.115,
+        26.967
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    },
+    {
+      "id": "06-two-vaults",
+      "title": "Two ways to remember",
+      "voice": "voice/06-two-vaults.mp3",
+      "subtitle": "The amber vault copies our whole village again. The blue vault keeps only four new blocks, and reuses sixty it already knows. Both can still restore the entire village.",
+      "durationSeconds": 11.154,
+      "music": "peace",
+      "action": "attempt B once; await receipts; split storage flow; show 64 vs 4 new and 60 reused",
+      "guard": "B accepted by both; copy receipt stores 64; smart stores 4, reuses 60; both manifests reconstruct full 64",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        26.967,
+        38.093
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    },
+    {
+      "id": "07-festival",
+      "title": "Preparing a festival",
+      "voice": "voice/07-festival.mp3",
+      "subtitle": "We are getting ready for a festival! Four more plots have changed. Let us save this moment, so we can always come back to it.",
+      "durationSeconds": 8.124,
+      "music": "peace",
+      "action": "advance guided C edits; camera follows Keeper to changed plots; show current diff",
+      "guard": "actual B to working diff 4; no C attempt yet",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        38.093,
+        46.187
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    },
+    {
+      "id": "08-no-room",
+      "title": "Not enough room",
+      "voice": "voice/08-no-room.mp3",
+      "subtitle": "Oh! The amber vault needs sixty-four more blocks, but has room for only thirty-two. Our latest memory cannot fit there. The blue vault has saved it, using just four new blocks.",
+      "durationSeconds": 11.86,
+      "music": "peace",
+      "action": "attempt C once; await receipts; show amber blocked animation; cyan accepts; hold comparison",
+      "guard": "C rejected by Copy with 32 free and 64 required; Smart accepted with 4 new and 60 reused; used Copy 128 Smart 72",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        46.187,
+        58.006
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    },
+    {
+      "id": "09-storm",
+      "title": "The storm",
+      "voice": "voice/09-storm.mp3",
+      "subtitle": "Wait. What is that sound? A storm has reached our village! Some of our work is gone. But our saved memories are still safe inside the vaults.",
+      "durationSeconds": 9.848,
+      "music": "storm",
+      "action": "trigger existing deterministic storm only after C; dim scene; rain; thunder; damage appears from engine",
+      "guard": "storm actually damaged working island and vault digests unchanged",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        58.006,
+        67.824
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    },
+    {
+      "id": "10-return",
+      "title": "The magic of going back",
+      "voice": "voice/10-return.mp3",
+      "subtitle": "We can turn back time to a saved memory. The amber vault can take us back to memory B. The blue vault can take us back to memory C, when our festival was ready.",
+      "durationSeconds": 10.083,
+      "music": "storm",
+      "action": "open Recovery View; show verified reconstructed B and C previews side by side from respective vaults; do not mutate world yet",
+      "guard": "latest retained Copy B and Smart C; both reconstruction digests verified; B differs from pre-storm by 4 records and C matches",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        67.824,
+        77.867
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    },
+    {
+      "id": "11-restore",
+      "title": "Welcome home",
+      "voice": "voice/11-restore.mp3",
+      "subtitle": "Look! Our village is back, just as we saved it. The blue vault did not need three complete copies to remember three complete versions. That is the magic of incremental snapshots.",
+      "durationSeconds": 12.225,
+      "music": "ending",
+      "action": "invoke actual Smart C restore; wait for digest verification; play rewind effect and restoration animation; return camera to Keeper",
+      "guard": "Smart C restore verified; matches pre-storm 64 records; A B C retained in Smart",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        77.867,
+        90.063
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    },
+    {
+      "id": "12-secret",
+      "title": "A look beneath the magic",
+      "voice": "voice/12-secret.mp3",
+      "subtitle": "There is no real time travel, of course. Each memory has a map of the blocks it needs. By sharing unchanged data, we can remember more versions without copying everything again.",
+      "durationSeconds": 10.998,
+      "music": "ending",
+      "action": "open Storage X-Ray on Smart C historical receipt; display 4 new and 60 reused; show example link to earlier retained block only from actual references",
+      "guard": "Smart C receipt and manifest available; use actual reference identities",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        90.063,
+        101.017
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    },
+    {
+      "id": "13-goodbye",
+      "title": "Every world has a memory",
+      "voice": "voice/13-goodbye.mp3",
+      "subtitle": "And that is how our little village remembers. Full backups and incremental snapshots can both restore a complete saved world. How much space they need depends on what changes. Now it is your turn to explore.",
+      "durationSeconds": 13.845,
+      "music": "ending",
+      "action": "close X-Ray; panoramic view; end card with buttons Explore, Replay story, Try Chaos",
+      "guard": "story completed; do not claim universal savings",
+      "holdAfterSeconds": 1.2,
+      "sourceRangeSeconds": [
+        101.017,
+        114.834
+      ],
+      "sourceRecording": "masters/Full rest of audio.mp3",
+      "reviewStatus": "pending-listening-check"
+    }
+  ],
+  "reviewStatus": "draft: narration cuts and spoken text require listening approval before final release; explicit user-start only",
+  "sfx": {
+    "village-ambience": "sfx/village-ambience.mp3",
+    "grass-step": "sfx/grass-step.mp3",
+    "shrine-awakens": "sfx/shrine-awakens.mp3",
+    "memory-transfer": "sfx/memory-transfer.mp3",
+    "save-success": "sfx/save-success.mp3",
+    "vault-full": "sfx/vault-full.mp3",
+    "storm-wind": "sfx/storm-wind.mp3",
+    "thunder": "sfx/thunder.mp3",
+    "rain-loop": "sfx/rain-loop.mp3",
+    "time-rewind": "sfx/time-rewind.mp3",
+    "restore-success": "sfx/restore-success.mp3",
+    "lesson-complete": "sfx/lesson-complete.mp3"
+  }
+}

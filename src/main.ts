@@ -3,6 +3,11 @@ import '@fontsource/pixelify-sans/700.css'
 import './style.css'
 import './xray-clarity.css'
 import './title-screen.css'
+import './story.css'
+import { StoryDirector } from './story-director'
+import { storyMap, type StorySession } from './story-session'
+import { storyMarkup } from './story-ui'
+import { showStoryScene } from './story-presentation'
 import { cloud, ocean } from './terrain'
 import { hudVine, icon, sprite } from './art'
 import { Island, type CellState } from './island'
@@ -178,6 +183,7 @@ get('hud').innerHTML = `
       </header>
       <nav class="title-actions" aria-label="Main menu">
         <button type="button" class="parchment title-primary" data-title-mode="adventure" autofocus>${picture(icons.gem)}Play Adventure</button>
+        <button type="button" class="parchment" id="title-story">${picture(icons.book)}Story Mode</button>
         <button type="button" class="parchment" data-title-mode="sandbox">${picture(icons.hammer)}Play Sandbox</button>
         <button type="button" class="parchment" data-title-mode="demo">${picture(icons.book)}Classroom Demo</button>
         <button type="button" class="parchment" id="title-settings">${picture(icons.gear)}Settings</button>
@@ -251,6 +257,7 @@ get('hud').innerHTML = `
     </div>
   </dialog>
   <div id="effects" aria-hidden="true"></div>
+  ${storyMarkup}
 `
 
 let world = peacefulIsland()
@@ -285,6 +292,8 @@ let revision = 0
 let toastTimer = 0
 let hashError = false
 const attempts: Attempt[] = []
+let storyDirector: StoryDirector|undefined
+let restoreNormalIsland: (()=>void)|undefined
 
 const island = new Island(usePlot)
 island.setWorld(world)
@@ -315,7 +324,7 @@ function chooseTool(next: Tool) {
 }
 
 function usePlot(id: number) {
-  if (busy || document.querySelector('dialog[open]')) return
+  if (busy || storyDirector || document.querySelector('dialog[open]')) return
   if (xray) {
     inspectCell(id)
     return
@@ -746,7 +755,7 @@ get('toolbelt').addEventListener('click',event=>{
   if (button) chooseTool(button.dataset.tool as Tool)
 })
 window.addEventListener('keydown',event=>{
-  if (document.querySelector('dialog[open]')) return
+  if (storyDirector || document.querySelector('dialog[open]')) return
   if (event.key==='Escape'&&xray) { toggleXray(false); get('xray').focus() }
   if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return
   const key=event.key.toLowerCase()
@@ -784,10 +793,10 @@ function sparkle(x: number, y: number) {
   }
 }
 
-function sendCrystals(attempt: Attempt, only?: VaultKind) {
+function sendCrystals(attempt: Attempt, only?: VaultKind, source=storage) {
   if (reduced()) return
   for (const [kind,result] of [['copy',attempt.copy],['smart',attempt.smart]] as const) {
-    if (!storage.active(kind)||(only&&kind!==only)) continue
+    if (!source.active(kind)||(only&&kind!==only)) continue
     const p=landmarks[kind]
     const target=island.worldScreenPosition(p.x,p.y-10)
     if (!result.accepted||result.reused) {
@@ -828,6 +837,7 @@ function paintDay() {
 }
 
 function paintObservatory() {
+  if(storyDirector) return
   const latest=attempts.at(-1)
   island.setVaultUsage(storage.copy.used,storage.smart.used,storage.copy.capacity)
   island.setInactiveVault(storage.strategy==='comparison'?null:storage.strategy==='copy'?'smart':'copy')
@@ -916,6 +926,7 @@ get('title-continue').addEventListener('click',()=>{
 get('title-settings').addEventListener('click',openSettings)
 get('open-title').addEventListener('click',()=>{
   menu.close()
+  if (restoreNormalIsland) {leaveStory();return}
   stopDemo()
   toggleXray(false)
   get('title-continue').hidden=false
@@ -981,6 +992,7 @@ function paintMapPreviews() {
 game.events.on('map-previews-ready',()=>{
   const preview=island.mapThumbnail(defaultMap,undefined,false,true)
   if (preview) get<HTMLImageElement>('title-island').src=preview
+  get<HTMLButtonElement>('story-begin').disabled=false
   if (journey.open) paintMapPreviews()
   if (xray) updateXray()
 })
@@ -1338,7 +1350,7 @@ function resetScenario(next: Scenario, capacity: number, strategy:Strategy, mode
   chooseTool('select')
   changedWorld()
   updateObjective()
-  if (protectedSession) {
+  if (protectedSession&&!restoreNormalIsland) {
     protectedSession=false
     get('local-warning').hidden=true
   }
@@ -1388,8 +1400,8 @@ soundChoice.addEventListener('change',()=>{
   audio.setEnabled(soundChoice.checked)
   if (soundChoice.checked) void audio.unlock()
 })
-window.addEventListener('pointerdown',()=>{if (soundChoice.checked) void audio.unlock()})
-window.addEventListener('keydown',()=>{if (soundChoice.checked) void audio.unlock()})
+window.addEventListener('pointerdown',()=>{if (soundChoice.checked&&!storyDirector) void audio.unlock()})
+window.addEventListener('keydown',()=>{if (soundChoice.checked&&!storyDirector) void audio.unlock()})
 const playCue=(cue: Parameters<IslandAudio['play']>[0])=>audio.play(cue)
 
 function configureGuardian(settings:GuardianSettings) {
@@ -1440,7 +1452,7 @@ function localError(message: string) {
 }
 
 function queueSessionWrite() {
-  if (protectedSession) return
+  if (protectedSession||restoreNormalIsland) return
   pending=true
   localState('writing','Saving to this browser…')
   if (!writing) void flushSession()
@@ -1449,7 +1461,7 @@ function queueSessionWrite() {
 async function flushSession() {
   writing=true
   try {
-    while (pending) {
+    while (pending&&!restoreNormalIsland) {
       pending=false
       await sessionStore.write(captureSession())
     }
@@ -1506,6 +1518,198 @@ async function resumeSession() {
     setBusy(false)
   }
 }
+
+const storyIntro=get<HTMLDialogElement>('story-intro')
+const storyReview=get<HTMLDialogElement>('story-review')
+const storyPanel=get('story-panel')
+const storyCaption=get('story-caption')
+
+get('title-story').addEventListener('click',()=>{
+  get<HTMLButtonElement>('story-begin').disabled=!island.artReady
+  storyIntro.showModal()
+})
+get('story-intro-back').addEventListener('click',()=>storyIntro.close())
+get('story-review-open').addEventListener('click',()=>storyReview.showModal())
+get('story-review-back').addEventListener('click',()=>storyReview.close())
+const draftPlayers=[...storyReview.querySelectorAll('audio')]
+for (const player of draftPlayers) player.addEventListener('play',()=>{
+  draftPlayers.filter(entry=>entry!==player).forEach(entry=>entry.pause())
+})
+storyReview.addEventListener('close',()=>draftPlayers.forEach(player=>player.pause()))
+
+function preserveIslandBeforeStory() {
+  const saved=captureSession()
+  const normalStorage=storage
+  const previousReclaimed=reclaimed
+  const previousTool=tool
+  restoreNormalIsland=()=>{
+    storage=normalStorage
+    world=decodeWorld(saved.world)
+    attempts.splice(0,attempts.length,...saved.attempts)
+    map=saved.settings.map??'classic'
+    scenario=saved.scenario
+    experience=saved.experience??'adventure'
+    capacityHistory=saved.capacityHistory??[]
+    reclaimed=previousReclaimed
+    const progress=saved.progress
+    preStorm=progress.preStorm
+    appliedRound=progress.round
+    stormCalled=progress.storm
+    damaged=progress.damaged
+    scars=[...progress.scars]
+    recovery=progress.recovery
+    freeBuild=progress.freeBuild
+    island.setMap(map)
+    island.restoreScars(scars)
+    chooseTool(previousTool)
+    configureGuardian(saved.settings.guardian??{...defaultGuardian})
+    audio.setEnabled(soundChoice.checked)
+    changedWorld()
+    updateObjective()
+  }
+  guardian.configure({...guardianSettings,enabled:false})
+  guardian.skip()
+  audio.setEnabled(false)
+}
+
+function clearCinematic() {
+  storyDirector?.stop()
+  storyDirector=undefined
+  island.setOverlay(null)
+  island.clearStoryDirection()
+  island.resetWeather()
+  get('effects').replaceChildren()
+  get('app').classList.remove('cinematic')
+  storyPanel.hidden=true
+  get('story-explore-exit').hidden=true
+}
+
+function leaveStory() {
+  if(busy) return
+  clearCinematic()
+  restoreNormalIsland?.()
+  restoreNormalIsland=undefined
+  if(pending&&!writing) void flushSession()
+  toggleXray(false)
+  history.replaceState(null,'',location.pathname+location.search)
+  if(!titleScreen.open) titleScreen.showModal()
+}
+
+function playStory() {
+  if (busy||!island.artReady) return
+  if (!restoreNormalIsland) preserveIslandBeforeStory()
+  clearCinematic()
+  storyIntro.close()
+  if(titleScreen.open) enterIsland()
+  toggleXray(false)
+  island.setMap(storyMap)
+  island.resetKeeper()
+  get('app').classList.add('cinematic')
+  storyPanel.hidden=false
+  get('story-evidence').hidden=true
+  get('story-finale').hidden=true
+  get('story-pause').textContent='Pause'
+  storyCaption.textContent=''
+  get('story-chapter').textContent=''
+  const director=new StoryDirector({
+    scene(index,scene,session) {
+      storyPanel.dataset.scene=scene.id
+      get('story-chapter').textContent=(index+1)+' / 13 · '+scene.title
+      storyCaption.textContent=scene.subtitle
+      storyCaption.hidden=!get<HTMLInputElement>('story-subtitles').checked
+      showStoryScene(island,index,session,get('story-evidence'))
+      if(reduced()) island.finishStoryWalk()
+      const cues:Record<number,readonly string[]> = {
+        2:['shrine-awakens'],3:['save-success'],5:['memory-transfer'],
+        7:['vault-full','save-success'],8:['storm-wind','thunder'],10:['time-rewind','restore-success'],
+      }
+      for (const cue of cues[index]??[]) director.audio.cue(cue)
+      if(index===3||index===5||index===7) sendCrystals(session.attempts.at(-1)!,undefined,session.storage)
+      if(index===10) sendRecovery('smart')
+    },
+    moving:()=>island.storyWalking,
+    skipMotion:()=>island.finishStoryWalk(),
+    pause(value) {
+      island.pauseScene(value)
+      for (const animation of get('effects').getAnimations({subtree:true})) {
+        if(value) animation.pause()
+        else animation.play()
+      }
+    },
+    phase(value,message) {
+      storyPanel.dataset.phase=value
+      get('story-status').textContent=message??(value==='complete'?'The village remembers.':'')
+      if(value==='captions') storyCaption.hidden=false
+      if (value==='voice'&&['05-garden','07-festival'].includes(storyPanel.dataset.scene??'')) {
+        const changed=director.session.changedCells
+        island.setOverlay({states:director.session.world.map(tile=>changed.includes(tile.id)?'new':'pending'),
+          selected:null,changedOnly:true})
+      }
+      const finished=value==='complete'||value==='error'
+      get('story-finale').hidden=value!=='complete'
+      for (const id of ['story-pause','story-next']) get<HTMLButtonElement>(id).disabled=finished
+      for (const id of ['story-repeat','story-skip']) {
+        get<HTMLButtonElement>(id).disabled=!(value==='voice'||value==='captions'||value==='hold')
+      }
+      get('story-skip').textContent=value==='captions'?'Continue in captions':'Skip dialogue'
+      if(value==='complete') director.audio.cue('lesson-complete')
+    },
+  })
+  storyDirector=director
+  configureStorySound()
+  director.start()
+  get('story-pause').focus()
+}
+
+function exploreStory(chaos=false) {
+  const session=storyDirector?.session
+  if (!session?.verifiedDigest) return
+  clearCinematic()
+  if (chaos) resetScenario('chaos',160,'comparison','adventure',storyMap)
+  else {
+    storage=session.storage
+    world=session.world
+    attempts.splice(0,attempts.length,...session.attempts)
+    scenario='peaceful'
+    map=storyMap
+    experience='sandbox'
+    capacityHistory=[]
+    appliedRound=2
+    damaged=false
+    stormCalled=true
+    scars=[]
+    freeBuild=true
+    preStorm=session.preStorm?.hashes
+    reclaimed={}
+    recovery={id:'C',vault:'smart',digest:session.verifiedDigest,lostPlots:0}
+    chooseTool('select')
+    changedWorld()
+    updateObjective()
+  }
+  get('story-explore-exit').hidden=false
+}
+
+function configureStorySound() {
+  if(!storyDirector) return
+  storyDirector.audio.muted=get<HTMLInputElement>('story-mute').checked
+  for(const input of storyPanel.querySelectorAll<HTMLInputElement>('[data-story-volume]')) {
+    const channel=input.dataset.storyVolume as keyof typeof storyDirector.audio.volumes
+    storyDirector.audio.volumes[channel]=Number(input.value)
+  }
+  storyCaption.hidden=!get<HTMLInputElement>('story-subtitles').checked&&storyPanel.dataset.phase!=='captions'
+}
+
+for(const id of ['story-begin','story-restart','story-replay']) get(id).addEventListener('click',playStory)
+for(const id of ['story-exit','story-explore-exit']) get(id).addEventListener('click',leaveStory)
+get('story-pause').addEventListener('click',()=>{get('story-pause').textContent=storyDirector?.togglePause()?'Resume':'Pause'})
+get('story-next').addEventListener('click',()=>storyDirector?.skip())
+get('story-repeat').addEventListener('click',()=>storyDirector?.repeat())
+get('story-skip').addEventListener('click',()=>storyDirector?.skipDialogue())
+get('story-explore').addEventListener('click',()=>exploreStory())
+get('story-chaos').addEventListener('click',()=>exploreStory(true))
+get('story-mute').addEventListener('input',configureStorySound)
+get('story-subtitles').addEventListener('input',configureStorySound)
+storyPanel.querySelectorAll('[data-story-volume]').forEach(input=>input.addEventListener('input',configureStorySound))
 if (location.hash!=='#play') titleScreen.showModal()
 void resumeSession()
 

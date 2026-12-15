@@ -1,0 +1,35 @@
+#app.cinematic :is(.hud-top,#clock,#toolbelt,#objective,#observatory,#guardian,#demo-tray,#keeper-controls,#local-warning,.toast) { display:none; }
+#story-panel { position:absolute; inset:0; pointer-events:none; color:#fff3d4; }
+#story-panel button,#story-panel summary,#story-panel input { pointer-events:auto; }
+.story-header { position:absolute; top:12px; left:12px; padding:7px 12px; display:grid; gap:3px;
+  font:700 clamp(18px,2.5vw,32px)/1.05 var(--pixel); }
+#story-chapter { font:700 clamp(12px,1.8vw,17px)/1.2 var(--pixel); }
+.story-controls { position:absolute; bottom:max(9px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); width:min(790px,calc(100% - 16px));
+  display:grid; gap:4px; padding:7px; }
+#story-caption { color:#3e291d; padding:8px 13px; font-size:clamp(13px,2.1vw,18px); line-height:1.4; text-align:center; }
+#story-status:empty { display:none; }
+#story-status { font-size:13px; text-align:center; }
+.story-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:4px; }
+.story-actions button,.story-sound summary { color:#3e291d; background:#ffe3b2; border:2px solid #693e29;
+  padding:4px 7px; min-height:36px; font:700 16px/1.1 var(--pixel); }
+.story-actions button:disabled { opacity:.65; }
+.story-sound { justify-self:center; pointer-events:auto; position:relative; font-size:13px; }
+.story-sound[open] { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; padding-inline:4px; }
+.story-sound summary { cursor:pointer; min-height:28px; }
+.story-sound label { display:inline-flex; align-items:center; gap:4px; padding:2px 4px; }
+.story-sound input[type=range] { width:66px; }
+.story-evidence { position:absolute; right:12px; top:12px; color:#3e291d; padding:9px 12px; font-size:14px;
+  display:grid; gap:5px; max-width:min(310px,40vw); }
+.story-pair { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.story-pair img { width:100%; display:block; }
+.story-pair figure { margin:0; }
+#story-explore-exit { position:absolute; z-index:3; top:154px; right:12px; min-height:42px; padding:5px 10px; }
+#story-review audio { width:100%; }
+#story-review ol { padding-left:22px; }
+@media(max-width:600px) {
+  .story-header { top:6px;left:6px; }
+  .story-evidence { top:61px; right:6px; max-width:calc(100% - 12px); font-size:12px; }
+  .story-pair img { max-height:54px; object-fit:contain; }
+  .story-actions button { min-height:42px;font-size:14px;padding-inline:6px; }
+  #story-explore-exit { top:65px; }
+}
