@@ -137,7 +137,7 @@ input[type=checkbox],input[type=radio]{width:19px;height:19px;accent-color:#1764
  .hud-actions button.utility{min-width:40px}
  .observatory-title h2{font-size:14px}
  .observatory-meter small{font-size:10px}
- .objective.parchment{top:97px}
+ .objective.parchment{top:111px}
  #app:not(.xray) .toast{bottom:236px}
 }
 /* One legend above the scene, details below the selected block */

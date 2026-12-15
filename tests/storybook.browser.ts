@@ -73,6 +73,7 @@ for(const [width,height] of [[1280,720],[390,844],[360,640],[1440,900]]){
     await expect(page.locator('#find-recovery')).toBeVisible()
     await capture(page,'storm')
     await click('find-recovery')
+    await expect(page.locator('#toast')).toBeHidden()
     await expect(page.locator('#restore-options .copy')).toContainText('4 plots differ')
     await expect(page.locator('#restore-options .smart')).toContainText('0 plots differ')
     await capture(page,'choice')

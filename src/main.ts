@@ -1260,6 +1260,8 @@ function paintRestoreOptions(show:boolean) {
 }
 
 get('find-recovery').addEventListener('click',()=>{
+  // The storm notice has served its purpose. Leave the preview actions clear.
+  get('toast').hidden=true
   const kind=storage.active('smart')&&storage.smart.points.length?'smart':storage.activeKinds[0]
   const point=latestRetained(kind)
   if (point) selectedVersion=point.id
