@@ -26,7 +26,7 @@ export class StoryAudio {
 
   private volume(track:Track) {
     track.media.volume=this.muted?0:Math.max(0,Math.min(1,
-      track.gain*this.volumes[track.channel]*(track.channel==='music'?this.duck:1)))
+      track.gain*this.volumes[track.channel]*(track.channel==='voice'?1:track.channel==='music'?this.duck:Math.sqrt(this.duck))))
   }
 
   private play(track:Track) {
@@ -85,12 +85,14 @@ export class StoryAudio {
     void this.play(voice).catch(error)
   }
 
-  get voiceDuration() {
-    const seconds=this.voice?.media.duration
-    return seconds&&Number.isFinite(seconds)?seconds*1000:undefined
+  get fraction() {
+    const media=this.voice?.media
+    return media && Number.isFinite(media.duration) && media.duration ? media.currentTime/media.duration : 0
   }
 
-  get voicePlaying() { return Boolean(this.voice&&!this.voice.media.paused&&this.voice.media.currentTime>0) }
+  clearCues() {
+    for(const track of this.tracks) if(track.channel==='effects'&&!track.media.loop&&track!==this.ambience) this.remove(track)
+  }
 
   setPaused(paused:boolean) {
     this.paused=paused

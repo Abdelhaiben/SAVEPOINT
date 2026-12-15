@@ -5,27 +5,70 @@ import { storyMap, type StorySession } from './story-session'
 
 const garden={x:165,y:147}
 const square={x:193,y:123}
-const bridge={x:238,y:123}
-const harbor={x:215,y:123}
 const path={x:173,y:128}
 const panorama={x:212,y:112}
-const vaults={x:326,y:94}
+const vaults={x:326,y:72}
 const shrine={x:landmarks.shrine.x,y:landmarks.shrine.y+2}
+const transfer={x:277,y:88}
 const shots=[
-  {focus:path,walk:path,zoom:1.08},
-  {focus:garden,walk:garden,zoom:1.17},
-  {focus:shrine,walk:square,zoom:1.27,mark:0x7af3ed},
-  {focus:shrine,zoom:1.17,mark:0x7af3ed},
-  {focus:garden,walk:garden,zoom:1.21,mark:0xffc86f},
-  {focus:vaults,zoom:1.21},
-  {focus:bridge,walk:{x:313,y:118},zoom:1.15},
-  {focus:vaults,zoom:1.15,mark:0xffb850},
-  {focus:panorama,zoom:1},
-  {focus:panorama,zoom:1},
-  {focus:harbor,zoom:1.11,mark:0x7af3ed},
-  {focus:panorama,zoom:1},
-  {focus:panorama,zoom:.93},
+  {focus:panorama,walk:path,span:400},
+  {focus:garden,walk:garden,span:128},
+  {focus:shrine,walk:square,span:135,mark:0x7af3ed},
+  {focus:transfer,span:202},
+  {focus:garden,walk:garden,span:124},
+  {focus:transfer,span:202},
+  {focus:{x:313,y:107},walk:{x:313,y:118},span:176},
+  {focus:transfer,span:202},
+  {focus:{x:313,y:108},span:110},
+  {focus:shrine,walk:square,span:140,mark:0x7af3ed},
+  {focus:shrine,span:158,mark:0x7af3ed},
+  {focus:panorama,span:394},
+  {focus:panorama,span:424},
 ] as const
+
+// Fractions are relative to the active recording, so pauses and replay stay in sync.
+export function storyBeat(island:Island,index:number,t:number,session:StorySession) {
+  const close=(face=0)=>island.frameStory('actor',104,64,face)
+  const wide=()=>island.frameStory(panorama,414,210)
+  const magic=()=>island.frameStory({x:200,y:101},94,68,3)
+  const gates=()=>island.frameStory(vaults,126,78,3)
+  switch(index) {
+    case 0: if(t>.55) island.frameStory({x:154,y:101},205,119)
+      else if(t>.025) close()
+      break
+    case 1: if(t<.28) island.frameStory({x:146,y:105},141,104,3)
+      else if(t<.72) island.frameStory({x:133,y:144},134,73,1)
+      else close()
+      break
+    case 2: case 9: if(t<.74) magic()
+      else close()
+      break
+    case 3: case 5: if(t>.19) gates()
+      break
+    case 4: case 6:
+      if(t<.32) close()
+      else if(t<.82) {
+        wide()
+        if(!island.storyInspecting) island.setOverlay({
+          states:session.world.map(tile=>session.changedCells.includes(tile.id)?'new':'pending'),
+          selected:null,changedOnly:true})
+      } else { if(island.storyInspecting) island.setOverlay(null); close() }
+      break
+    case 7: if(t>.66) island.frameStory({x:347,y:73},88,72)
+      else if(t>.15) island.frameStory({x:305,y:70},88,72)
+      break
+    case 8: if(t>.23) wide()
+      else close()
+      break
+    case 10: if(t>.75) close()
+      else if(t>.12) wide()
+      break
+    case 11: if(t>.72) { if(island.storyInspecting) island.setOverlay(null); close() }
+      break
+    case 12: if(t>.65) close()
+      else wide()
+  }
+}
 
 export function showStoryScene(island:Island,index:number,session:StorySession,evidence:HTMLElement) {
   const shot=shots[index]
@@ -33,7 +76,7 @@ export function showStoryScene(island:Island,index:number,session:StorySession,e
   island.setVaultUsage(session.storage.copy.used,session.storage.smart.used,session.storage.copy.capacity)
   island.setStoryStorm(index===8||index===9)
   island.setOverlay(null)
-  island.directStory(shot.focus,shot.zoom,'walk' in shot?shot.walk:undefined,'mark' in shot?shot.mark:undefined)
+  island.directStory(shot.focus,shot.span,'walk' in shot?shot.walk:undefined,'mark' in shot?shot.mark:undefined)
   if(index===8) island.showStorm(session.scars)
   if(index===10) island.showRecovery()
   evidence.replaceChildren()
@@ -42,6 +85,7 @@ export function showStoryScene(island:Island,index:number,session:StorySession,e
   const attempt=session.attempts.at(-1)
   if ([3,5,7].includes(index)&&attempt) {
     const {copy,smart}=session.storage
+    evidence.dataset.rejected=String(!attempt.copy.accepted)
     evidence.innerHTML='<strong>Memory '+attempt.id+'</strong>'
       +'<span>Copy Vault · '+copy.used+' / '+copy.capacity
       +(attempt.copy.accepted?' · '+attempt.copy.needed+' copied':' · Rejected ('+attempt.copy.needed+' needed, '+attempt.copy.freeBefore+' free)')+'</span>'
@@ -69,5 +113,7 @@ export function showStoryScene(island:Island,index:number,session:StorySession,e
     const {index:cell,memories}=session.reference
     island.setOverlay({states:storageStates(session.storage,'smart',attempt,attempt.smart.hashes),selected:cell})
     evidence.textContent='Smart C · '+attempt.smart.needed+' new, '+attempt.smart.reused+' reused. Block '+(cell+1)+' is referenced by '+memories.join(', ')+'.'
+  } else if(index===4||index===6) {
+    evidence.textContent=session.changedCells.length+' plots changed · '+(index===4?'Garden':'Festival')
   } else evidence.hidden=true
 }

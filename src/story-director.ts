@@ -5,6 +5,7 @@ type Scene=(typeof story.scenes)[number]
 type Phase='action'|'staging'|'voice'|'captions'|'hold'|'complete'|'error'
 type StoryView={
   scene(index:number,scene:Scene,session:StorySession):void
+  beat(index:number,fraction:number,session:StorySession):void
   moving():boolean
   skipMotion():void
   pause(value:boolean):void
@@ -24,6 +25,8 @@ export class StoryDirector {
   private skipping=false
   private paused=false
   private speechToken=0
+  private lastPosition=0
+  private stalled=0
   constructor(private readonly view:StoryView) {}
 
   start() {
@@ -41,6 +44,7 @@ export class StoryDirector {
 
   private async enter() {
     if (!this.active) return
+    this.audio.clearCues()
     this.index++
     const scene=story.scenes[this.index]
     if (!scene) {
@@ -65,6 +69,7 @@ export class StoryDirector {
 
   private speak() {
     const token=++this.speechToken
+    this.lastPosition=this.stalled=0
     this.change('voice')
     this.audio.speak(story.scenes[this.index].voice,
       ()=>{if(this.active&&token===this.speechToken) this.change('hold')},
@@ -81,8 +86,13 @@ export class StoryDirector {
       this.audio.tick(delta)
       if(this.phase==='staging'&&(!this.view.moving()||this.index<=2)&&this.elapsed>=650) this.speak()
       else if(this.phase==='voice') {
-        const length=this.audio.voiceDuration??story.scenes[this.index].durationSeconds*1000
-        if((!this.audio.voicePlaying&&this.elapsed>4500)||this.elapsed>length+8000) {
+        this.view.beat(this.index,this.audio.fraction,this.session)
+        // A media element may pause at its natural end before dispatching ended.
+        // Only fall back after sustained lack of progress, including slow starts.
+        const position=this.audio.fraction
+        this.stalled=position===this.lastPosition?this.stalled+delta:0
+        this.lastPosition=position
+        if(this.stalled>5000) {
           this.speechToken++
           this.audio.stopVoice()
           this.change('captions','Audio stopped. Read the caption, then continue.')

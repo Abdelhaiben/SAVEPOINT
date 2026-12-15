@@ -32,3 +32,8 @@ optional synthesized surf are original runtime constructions.
 Pixelify Sans — Pixelify Sans Project Authors, SIL Open Font License 1.1.
 https://github.com/eifetx/Pixelify-Sans
 Bundled locally through Fontsource; see pixelify-sans-license.txt.
+Journal UI textures and icons in art/journal are selected from the user-supplied
+SAVEPOINT Deadline Overhaul UI kit v1, using its original slice margins.
+The in-game Keeper is original pixel art assembled in src/keeper-art.ts.
+Dialogue and the invitation reuse the existing menu-keeper.png portrait.
+Confirm redistribution permissions for supplied artwork before publishing.

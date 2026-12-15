@@ -3,11 +3,12 @@ import '@fontsource/pixelify-sans/700.css'
 import './style.css'
 import './xray-clarity.css'
 import './title-screen.css'
+import './storybook.css'
 import './story.css'
 import { StoryDirector } from './story-director'
 import { storyMap, type StorySession } from './story-session'
 import { storyMarkup } from './story-ui'
-import { showStoryScene } from './story-presentation'
+import { showStoryScene, storyBeat } from './story-presentation'
 import { cloud, ocean } from './terrain'
 import { hudVine, icon, sprite } from './art'
 import { Island, type CellState } from './island'
@@ -117,6 +118,7 @@ get('hud').innerHTML = `
     </nav>
     <div id="drawer-content">
     <div id="xray-block">
+    <div id="restore-options" hidden></div>
     <div id="recovery-coverage" hidden></div>
     <div class="inspection">
       <label for="cell">Inspect block</label>
@@ -158,7 +160,7 @@ get('hud').innerHTML = `
     </div>
   </aside>
   <div id="demo-tray" class="parchment" hidden aria-label="Classroom demo">
-    <b id="demo-state" aria-live="polite"></b><div>
+    <span id="demo-progress"></span> <b id="demo-state" aria-live="polite"></b><div>
     <button type="button" id="demo-pause">Pause demo</button><button type="button" id="demo-step">Step</button>
     <select id="demo-speed" aria-label="Demo speed"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
     <button type="button" id="demo-stop">Stop demo</button></div>
@@ -182,11 +184,11 @@ get('hud').innerHTML = `
         <p class="parchment">The Island Backup Adventure</p>
       </header>
       <nav class="title-actions" aria-label="Main menu">
-        <button type="button" class="parchment title-primary" data-title-mode="adventure" autofocus>${picture(icons.gem)}Play Adventure</button>
-        <button type="button" class="parchment" id="title-story">${picture(icons.book)}Story Mode</button>
-        <button type="button" class="parchment" data-title-mode="sandbox">${picture(icons.hammer)}Play Sandbox</button>
-        <button type="button" class="parchment" data-title-mode="demo">${picture(icons.book)}Classroom Demo</button>
-        <button type="button" class="parchment" id="title-settings">${picture(icons.gear)}Settings</button>
+        <button type="button" class="parchment title-primary" id="title-story" autofocus>${picture(import.meta.env.BASE_URL+'art/journal/icon-story.png')}Story Mode</button>
+        <button type="button" class="parchment" data-title-mode="adventure">${picture(icons.gem)}Play Adventure</button>
+        <button type="button" class="parchment" data-title-mode="sandbox">${picture(import.meta.env.BASE_URL+'art/journal/icon-hammer.png')}Play Sandbox</button>
+        <button type="button" class="parchment" data-title-mode="demo">${picture(import.meta.env.BASE_URL+'art/journal/icon-classroom.png')}Classroom Demo</button>
+        <button type="button" class="parchment" id="title-settings">${picture(import.meta.env.BASE_URL+'art/journal/icon-settings.png')}Settings</button>
         <button type="button" class="title-continue" id="title-continue" hidden>Continue saved island</button>
       </nav>
     </div>
@@ -248,7 +250,7 @@ get('hud').innerHTML = `
       <button type="button" class="wood" id="confirm-action"></button></div>
   </dialog>
   <dialog class="game-dialog parchment report" id="results-dialog" aria-labelledby="report-title">
-    <h2 id="report-title">Island logbook</h2><p id="report-scenario"></p>
+    <button id="report-close" type="button" aria-label="Close logbook">×</button><h2 id="report-title">Island logbook</h2><p id="report-scenario"></p>
     <div id="report-data"></div>
     <div class="dialog-actions">
       <button type="button" class="wood" id="free-build" autofocus>Free build</button>
@@ -525,6 +527,7 @@ function updateXray() {
   get('reclaim-row').hidden=!live||lens!=='smart'||!retained(storage.smart.points,chosen)
   get('xray-vault-row').hidden=storage.activeKinds.length<2
   paintXrayGuide(view,lens,chosen,against,states,ready)
+  paintRestoreOptions(damaged&&xray)
   const comparison=get('comparison')
   if (!hashes.length) comparison.textContent=hashError?'Block hashes are unavailable.':'Reading island blocks…'
   else if (changes) comparison.textContent=against
@@ -637,9 +640,9 @@ function paintBlockDetail(view: string, lens: VaultKind, chosen: Attempt | undef
   const status=view==='changes'?(against?(states[id]==='new'?'Changed':'Unchanged'):'Select a baseline')
     : view==='live'&&states[id]==='new'?'Would be reclaimed':statesLabel[states[id]]
   extra.innerHTML='<p class="block-title"><b>Block '+String(id+1).padStart(2,'0')+'</b><span>'+status+'</span></p>'
-    +'<dl class="block-data"><div><dt>Row / column</dt><dd>'+(Math.floor(id/SIDE)+1)+' / '+(id%SIDE+1)
+    +'<details class="bytes"><summary>Block coordinates &amp; SHA-256</summary><dl class="block-data"><div><dt>Row / column</dt><dd>'+(Math.floor(id/SIDE)+1)+' / '+(id%SIDE+1)
     +'</dd></div><div><dt>Byte range</dt><dd>'+(id*BLOCK_BYTES)+'–'+((id+1)*BLOCK_BYTES-1)
-    +'</dd></div><div><dt>SHA-256 prefix</dt><dd><code>'+hash.slice(0,12)+'</code></dd></div></dl>'
+    +'</dd></div><div><dt>SHA-256 prefix</dt><dd><code>'+hash.slice(0,12)+'</code></dd></div></dl></details>'
     +'<p class="block-refs"><b>'+(lens==='smart'?'Live references':'Matching independent copies')+' · '+memories.length+'</b><br>'
     +(memories.length?memories.map(memory=>'Memory '+memory).join(', '):'None retained')+'</p>'
   if (view==='live'&&lens==='smart'&&chosen&&retained(storage.smart.points,chosen)) {
@@ -717,7 +720,7 @@ function toggleXray(force = !xray) {
     updateXray()
     guardian.cue('first-xray','Pick a plot to read its 16-byte block. Save history records what happened then. Live references show what is still stored.')
     if (!workingCurrent) void loadWorkingHashes()
-  } else island.setOverlay(null)
+  } else { island.setOverlay(null);paintRestoreOptions(false) }
 }
 
 get('xray').addEventListener('click',()=>toggleXray())
@@ -775,7 +778,10 @@ window.addEventListener('blur',()=>island.clearKeys())
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 const reduceMotion=get<HTMLInputElement>('motion-choice')
 const reduced=()=>motion.matches||reduceMotion.checked
-const syncMotion=()=>island.setMotion(!reduced())
+const syncMotion=()=>{
+  get('app').classList.toggle('reduced',reduced())
+  island.setMotion(!reduced())
+}
 reduceMotion.addEventListener('change',()=>{syncMotion();queueSessionWrite()})
 motion.addEventListener('change',syncMotion)
 function sparkle(x: number, y: number) {
@@ -1018,6 +1024,7 @@ get('run-demo').addEventListener('click',()=>startJourney('adventure',true))
 
 const demoSteps=['Save memory A','Apply the first island edit','Save memory B','Apply the second island edit','Attempt memory C']
 function paintDemo(message?:string) {
+  get('demo-progress').textContent=demo.active?'Classroom · '+Math.min(demo.index+1,demoSteps.length)+' / '+demoSteps.length:'Classroom'
   get('demo-state').textContent=message??(demo.active?(demoSteps[demo.index]??'Finishing save…'):'Demo stopped.')
   get('demo-pause').textContent=demo.paused?'Play demo':'Pause demo'
   get<HTMLButtonElement>('demo-pause').disabled=!demo.active
@@ -1217,18 +1224,50 @@ get('storm').addEventListener('click',async()=>{
   get('find-recovery').focus()
 })
 
+// Previews use the same digest-checked read as restoration, without publishing a world.
+function paintRestoreOptions(show:boolean) {
+  const options=get('restore-options')
+  const key=show?storage.activeKinds.map(kind=>kind+':'+latestRetained(kind)?.digest+':'+latestRetained(kind)?.id).join('|'):''
+  if(key===options.dataset.key) return
+  options.dataset.key=key
+  options.hidden=!show
+  options.replaceChildren()
+  if(!show) return
+  for(const kind of storage.activeKinds) {
+    const point=latestRetained(kind)
+    const card=document.createElement('section')
+    card.className=kind
+    options.append(card)
+    card.textContent=vaultNames[kind]+(point?' · Checking…':' · No memories')
+    if(!point) continue
+    const version=point.id
+    const baseline=preStorm
+    void storage[kind].restore(version).then(bytes=>{
+      if(!card.isConnected) return
+      const image=new Image()
+      image.src=island.mapThumbnail(map,decodeWorld(bytes),true)??''
+      image.alt='Verified preview of memory '+version
+      const lost=baseline?point.hashes.filter((hash,i)=>hash!==baseline[i]).length:undefined
+      card.textContent=vaultNames[kind]+' · '+version
+      card.append(image,lost===undefined?'Verified preview':lost+' plots differ')
+      const restore=document.createElement('button')
+      restore.textContent='Restore '+version
+      restore.setAttribute('aria-label','Recover latest '+vaultNames[kind]+' memory '+version)
+      restore.onclick=()=>void restoreMemory(kind,version)
+      card.append(restore)
+    }).catch(()=>{card.textContent=vaultNames[kind]+' · Preview failed'})
+  }
+}
+
 get('find-recovery').addEventListener('click',()=>{
   const kind=storage.active('smart')&&storage.smart.points.length?'smart':storage.activeKinds[0]
   const point=latestRetained(kind)
   if (point) selectedVersion=point.id
   collapseDrawer(false)
+  get<HTMLSelectElement>('xray-vault').value=kind
   toggleXray(true)
+  get('drawer').scrollTop=0
   get('history').focus({preventScroll:true})
-  if (matchMedia('(max-width: 590px)').matches) {
-    const drawer=get('drawer')
-    const vault=drawer.querySelector('.vault.'+kind)
-    if (vault) drawer.scrollTop+=vault.getBoundingClientRect().top-drawer.getBoundingClientRect().top-10
-  }
 })
 
 get('pause').addEventListener('click',openSettings)
@@ -1248,6 +1287,7 @@ function openSettings() {
 }
 get('resume').addEventListener('click',()=>menu.close())
 
+get('report-close').addEventListener('click',()=>report.close())
 function openReport() {
   if (menu.open) menu.close()
   get('report-scenario').textContent=scenarioNames[scenario]
@@ -1275,9 +1315,12 @@ get('open-comparison').addEventListener('click',()=>{
         return '<span class="'+(status==='Ready to restore'?'ready':'missing')+'"><b>'+entry.id+'</b> '+status+'</span>'
       }).join('')||'No retained memories'}</div></div></section>`
   }).join('')
+  const retainedBy=last?storage.activeKinds.filter(kind=>retained(storage[kind].points,last)):[]
+  const takeaway=!last?'Save a memory to compare recovery points.':
+    (retainedBy.length?retainedBy.map(kind=>vaultNames[kind]).join(' and ')+' can restore ' :'No active vault holds ')+'Memory '+last.id+'.'
   const history=capacityHistory.slice(-10).map(event=>`<li>${event.kind} ${event.id} · Copy ${event.copy} · Smart ${event.smart}</li>`).join('')
   get('report-data').insertAdjacentHTML('afterbegin',`<h3>${last?'Save '+last.id+' · identical island data':'Vault comparison'}</h3>
-    <div class="comparison-board">${summary}</div><details class="report-section"><summary>Capacity history</summary>
+    <p class="takeaway">${takeaway}</p><div class="comparison-board">${summary}</div><details class="report-section"><summary>Capacity history</summary>
     <ol>${history||'<li>No storage events yet.</li>'}</ol></details>`)
   if (scenario==='chaos'&&guardianSettings.enabled) {
     const current=storage
@@ -1595,6 +1638,16 @@ function leaveStory() {
   if(!titleScreen.open) titleScreen.showModal()
 }
 
+const measureStory=new ResizeObserver(()=>{
+  if(storyPanel.hidden) return
+  const bottom=(element:Element)=>element.getBoundingClientRect().bottom
+  island.storyFrame={
+    top:Math.max(bottom(storyPanel.querySelector('header')!),bottom(get('story-evidence')))+6,
+    bottom:innerHeight-get('story-controls').getBoundingClientRect().top+6,
+  }
+})
+for(const el of storyPanel.querySelectorAll('header,#story-evidence,#story-controls')) measureStory.observe(el)
+
 function playStory() {
   if (busy||!island.artReady) return
   if (!restoreNormalIsland) preserveIslandBeforeStory()
@@ -1606,30 +1659,55 @@ function playStory() {
   island.resetKeeper()
   get('app').classList.add('cinematic')
   storyPanel.hidden=false
+  storyPanel.dataset.paused='false'
+  storyPanel.querySelector('details')!.open=false
   get('story-evidence').hidden=true
   get('story-finale').hidden=true
-  get('story-pause').textContent='Pause'
+  get('story-pause').title=get('story-pause').textContent='Pause'
   storyCaption.textContent=''
   get('story-chapter').textContent=''
+  let accent:{at:number;cue:string}|undefined
   const director=new StoryDirector({
     scene(index,scene,session) {
       storyPanel.dataset.scene=scene.id
       get('story-chapter').textContent=(index+1)+' / 13 · '+scene.title
-      storyCaption.textContent=scene.subtitle
+      get('effects').replaceChildren()
+      storyCaption.replaceChildren()
+      let offset=0
+      for(const phrase of scene.subtitle.match(/[^.!?]+[.!?]+\s*/g)??[scene.subtitle]){
+        const span=document.createElement('span')
+        offset+=phrase.length
+        span.dataset.end=String(offset/scene.subtitle.length)
+        span.textContent=phrase
+        storyCaption.append(span)
+      }
       storyCaption.hidden=!get<HTMLInputElement>('story-subtitles').checked
       showStoryScene(island,index,session,get('story-evidence'))
       if(reduced()) island.finishStoryWalk()
-      const cues:Record<number,readonly string[]> = {
-        2:['shrine-awakens'],3:['save-success'],5:['memory-transfer'],
-        7:['vault-full','save-success'],8:['storm-wind','thunder'],10:['time-rewind','restore-success'],
+      const opening:Record<number,string>={2:'shrine-awakens',3:'save-success',5:'memory-transfer',
+        7:'vault-full',8:'storm-wind',10:'time-rewind'}
+      if(opening[index]) director.audio.cue(opening[index])
+      accent=index===7?{at:.66,cue:'save-success'}:index===8?{at:.22,cue:'thunder'}:
+        index===10?{at:.14,cue:'restore-success'}:undefined
+    },
+    beat(index,t,session) {
+      storyBeat(island,index,t,session)
+      if(accent&&t>=accent.at){
+        director.audio.cue(accent.cue)
+        accent=undefined
       }
-      for (const cue of cues[index]??[]) director.audio.cue(cue)
-      if(index===3||index===5||index===7) sendCrystals(session.attempts.at(-1)!,undefined,session.storage)
-      if(index===10) sendRecovery('smart')
+      let current=true
+      for(const line of storyCaption.querySelectorAll('span')) {
+        const speaking=current&&t<=Number(line.dataset.end)
+        line.classList.toggle('current',speaking)
+        if(speaking) current=false
+      }
     },
     moving:()=>island.storyWalking,
     skipMotion:()=>island.finishStoryWalk(),
     pause(value) {
+      storyPanel.dataset.paused=String(value)
+      get('story-pause').title=value?'Resume':'Pause'
       island.pauseScene(value)
       for (const animation of get('effects').getAnimations({subtree:true})) {
         if(value) animation.pause()
@@ -1640,10 +1718,12 @@ function playStory() {
       storyPanel.dataset.phase=value
       get('story-status').textContent=message??(value==='complete'?'The village remembers.':'')
       if(value==='captions') storyCaption.hidden=false
-      if (value==='voice'&&['05-garden','07-festival'].includes(storyPanel.dataset.scene??'')) {
-        const changed=director.session.changedCells
-        island.setOverlay({states:director.session.world.map(tile=>changed.includes(tile.id)?'new':'pending'),
-          selected:null,changedOnly:true})
+      if(value==='voice') {
+        const latest=director.session.attempts.at(-1)
+        if(latest&&['04-first-memory','06-two-vaults','08-no-room'].includes(storyPanel.dataset.scene??'')) {
+          sendCrystals(latest,undefined,director.session.storage)
+        }
+        if(storyPanel.dataset.scene==='11-restore') sendRecovery('smart')
       }
       const finished=value==='complete'||value==='error'
       get('story-finale').hidden=value!=='complete'
@@ -1652,7 +1732,11 @@ function playStory() {
         get<HTMLButtonElement>(id).disabled=!(value==='voice'||value==='captions'||value==='hold')
       }
       get('story-skip').textContent=value==='captions'?'Continue in captions':'Skip dialogue'
-      if(value==='complete') director.audio.cue('lesson-complete')
+      get('story-skip').title=get('story-skip').textContent!
+      if(value==='complete') {
+        island.frameStory({x:212,y:112},424,210)
+        director.audio.cue('lesson-complete')
+      }
     },
   })
   storyDirector=director

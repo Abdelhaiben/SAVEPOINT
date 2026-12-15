@@ -1,4 +1,5 @@
 import Phaser from 'phaser'
+import { keeperSheet } from './keeper-art'
 import { sprite } from './art'
 import { canvas, oval, random } from './pixel'
 import { CELL_H, CELL_W, cellAt, cellOrigin, center, cloud, GRID_LEFT, GRID_TOP, ocean, propPose, terrain, WORLD_H, WORLD_W } from './terrain'
@@ -34,7 +35,9 @@ export class Island extends Phaser.Scene {
   private keeperPosition={...keeperStart}
   private direction=0
   private storyRoute: StoryPoint[]=[]
-  private storyCamera?: {focus:StoryPoint; zoom:number; follow:boolean}
+  private storyCamera?: {focus:StoryPoint|'actor'; span:number; height:number; face:number}
+  storyFrame={top:60,bottom:170}
+  private storyCut=false
   private storyMark?: {point:StoryPoint;color:number}
   private effectsTime=0
   private storyStorm=false
@@ -71,7 +74,6 @@ export class Island extends Phaser.Scene {
   }
 
   preload() {
-    this.load.spritesheet('keeper',import.meta.env.BASE_URL+'art/characters/player.png',{frameWidth:16,frameHeight:24})
     this.load.spritesheet('tiny-town', import.meta.env.BASE_URL + 'art/tiny-town.png', { frameWidth: 16, frameHeight: 16 })
     const assets=new Set(['save-shrine',...blossom.scenery.map(([name])=>name)])
     for (const item of Object.values(Item)) {
@@ -147,7 +149,9 @@ export class Island extends Phaser.Scene {
     }
     this.vaultGfx=[landmarks.copy,landmarks.smart].map(p=>this.add.graphics().setDepth(p.y+.1))
     this.paintVaults()
-    this.keeper=this.add.sprite(keeperStart.x,keeperStart.y,'keeper').setOrigin(.5,22/24).setDepth(keeperStart.y)
+    const actor=this.textures.addCanvas('keeper',keeperSheet())!
+    for(let frame=0;frame<16;frame++) actor.add(String(frame),0,frame%4*16,Math.floor(frame/4)*24,16,24)
+    this.keeper=this.add.sprite(keeperStart.x,keeperStart.y,'keeper',0).setOrigin(.5,22/24).setDepth(keeperStart.y)
     for(let row=0;row<4;row++) this.anims.create({key:'keeper-walk-'+row,
       frames:[1,2,3,2].map(frame=>({key:'keeper',frame:row*4+frame})),frameRate:8,repeat:-1})
     this.sky=this.add.graphics().setDepth(244)
@@ -188,9 +192,11 @@ export class Island extends Phaser.Scene {
 
   private layout() {
     const {width,height}=this.scale.gameSize
+    this.storyCut=true
     const fit = Math.min(width/(WORLD_W-2),(height-20)/(WORLD_H-13))
     const zoom = fit >= 1 ? Math.floor(fit) : Math.max(.25,fit)
-    const shift=this.mobileXray&&width<=590?Math.min(110,height*.13)/zoom:0
+    // Reserve the two-line legend above the first row on short portrait displays.
+    const shift=this.mobileXray&&width<=590?Math.min(110,height*.13,height/2-282)/zoom:0
     let scale=zoom
     const camera=this.cameras.main
     if (this.mobileXray&&width>=880&&height>=530) {
@@ -297,8 +303,11 @@ export class Island extends Phaser.Scene {
     this.direction=0
     delete this.game.canvas.dataset.visualDay
   }
-  directStory(focus: StoryPoint, zoom:number, destination?: StoryPoint, mark?:number) {
-    this.storyCamera={focus,zoom,follow:Boolean(destination)}
+  frameStory(focus:StoryPoint|'actor',span:number,height:number,face=0) {
+    this.storyCamera={focus,span,height,face}
+  }
+  directStory(focus: StoryPoint, span:number, destination?: StoryPoint, mark?:number) {
+    this.frameStory(focus,span,span*.52)
     this.storyRoute=destination?storyPath(this.tiles,this.keeperPosition,destination):[]
     this.storyMark=mark===undefined?undefined:{point:focus,color:mark}
     this.clearKeys()
@@ -309,6 +318,7 @@ export class Island extends Phaser.Scene {
     if (destination) this.keeperPosition={...destination}
     this.storyRoute=[]
   }
+  get storyInspecting() { return Boolean(this.overlay) }
   get storyWalking() { return this.storyRoute.length>0 }
   clearStoryDirection() {
     this.storyCamera=undefined
@@ -531,7 +541,7 @@ export class Island extends Phaser.Scene {
   update(time: number,delta:number) {
     if (!this.laidOut) return
     const active=!this.paused&&!this.overlay
-    if (active&&this.motion) this.clock+=Math.min(delta,50)*this.speed
+    if (active&&this.motion) this.clock+=Math.min(delta,50)*(this.storyCamera?1:this.speed)
     const cycle=this.clock%48000/48000
     const newDay=Math.floor(this.clock/48000)
     const canvas=this.game.canvas
@@ -540,7 +550,7 @@ export class Island extends Phaser.Scene {
       canvas.dataset.visualDay=String(newDay+1)
       this.game.events.emit('visual-day',newDay)
     }
-    const night=Math.max(0,-Math.cos(cycle*Math.PI*2))*.39
+    const night=this.storyCamera?0:Math.max(0,-Math.cos(cycle*Math.PI*2))*.39
     this.sky?.clear()
     const camera=this.cameras.main
     if(night&&!this.overlay) {
@@ -568,28 +578,36 @@ export class Island extends Phaser.Scene {
     const {x,y}=this.keeperPosition
     if(active&&!this.storyCamera&&(dx||dy)) this.direction=dx<0?1:dx>0?2:dy<0?3:0
     const walking=x!==previous.x||y!==previous.y
+    if(this.storyCamera&&!walking) this.direction=this.storyCamera.face
     if(walking&&this.motion) this.keeper.play('keeper-walk-'+this.direction,true)
     else this.keeper.stop().setFrame(this.direction*4)
     const breath=active&&!walking&&this.motion&&Math.floor(this.clock/520)%5===3?1:0
-    this.keeper.setPosition(Math.round(x),Math.round(y)-breath).setDepth(y+.05)
+    this.keeper.setPosition(Math.round(x),Math.round(y)-breath).setDepth(this.storyStorm?263:this.storyCamera?219:y+.05)
     canvas.dataset.keeper=String(Math.round(x))+','+String(Math.round(y))
     if (!this.paused) this.effectsTime+=delta
     this.weather.paint(this.effectsTime,this.cameras.main,this.motion,Boolean(this.overlay),this.storyStorm)
-    if (active&&this.storyCamera&&this.motion) {
-      const shot=this.storyCamera
-      const focus=shot.follow&&this.storyRoute.length?this.keeperPosition:shot.focus
-      const wide=camera.width>650
-      const fit=Math.min(camera.width/WORLD_W,camera.height/WORLD_H)
-      const zoom=fit*(wide?shot.zoom:1)
-      const blend=1-Math.exp(-delta/490)
-      camera.setZoom(camera.zoom+(zoom-camera.zoom)*blend).centerOn(
-        wide?camera.midPoint.x+(focus.x-camera.midPoint.x)*blend:WORLD_W/2,
-        wide?camera.midPoint.y+(focus.y-camera.midPoint.y)*blend:WORLD_H/2)
+    if (this.storyCamera) {
+      const {focus,span,height}=this.storyCamera
+      const target=focus==='actor'||this.storyWalking?{x,y:y-10}:focus
+      const {top,bottom}=this.storyFrame
+      const available=Math.max(96,camera.height-top-bottom)
+      const zoom=Math.min(camera.width/span,available/height,8)
+      const blend=!this.motion||this.storyCut?1:this.paused?0:1-Math.exp(-delta/290)
+      this.storyCut=false
+      const scale=camera.zoom+(zoom-camera.zoom)*blend
+      const aimY=target.y+(bottom-top)/(2*scale)
+      camera.setZoom(scale).centerOn(camera.midPoint.x+(target.x-camera.midPoint.x)*blend,
+        camera.midPoint.y+(aimY-camera.midPoint.y)*blend)
+      const seaWidth=Math.ceil(camera.width/scale)+8,seaHeight=Math.ceil(camera.height/scale)+8
+      if(this.sea.width!==seaWidth||this.sea.height!==seaHeight) this.sea.setSize(seaWidth,seaHeight)
     }
     this.shimmer.clear()
     if (this.storyMark) {
       const {point,color}=this.storyMark
-      this.shimmer.lineStyle(1,color,.75).strokeEllipse(point.x,point.y,36,12)
+      for(let i=0;i<12;i++) {
+        const age=(i/12+(this.motion?this.effectsTime/1950:0))%1
+        this.shimmer.fillStyle(color,1-age).fillRect(Math.round(point.x+Math.sin(i*14+age*3)*14),Math.round(point.y-age*36),2,2)
+      }
     }
     if (!this.motion || this.overlay) {
       for (const {image,x} of this.swaying) image.x=x
@@ -608,6 +626,16 @@ export class Island extends Phaser.Scene {
       const color=i%2===0?0xffefca:0xe6ecd7
       this.shimmer.fillStyle(color,(1-drift)*.54).fillCircle(Math.round((this.map==='blossom'?135:130)+drift*10),
         Math.round((this.map==='blossom'?66:47)-drift*17),Math.round(1+drift*3))
+    }
+    // A dust trail belongs to the actor, never to the encoded plots.
+    if(walking&&!this.storyStorm) {
+      for(let i=0;i<3;i++){
+        const age=(second*2.6+i/3)%1
+        const trail=Math.round(age*8)
+        const dx=this.direction===1?trail:this.direction===2?-trail:i-1
+        const dy=this.direction===0?-trail:this.direction===3?trail:0
+        this.shimmer.fillStyle(0xffdb9d,(1-age)*.8).fillRect(Math.round(x+dx),Math.round(y+dy-age*3),2,1)
+      }
     }
     const cascades=this.map==='blossom'?blossom.falls:[{x:229,y:68,width:12,drop:14}]
     for (const {x,y,width,drop} of cascades) for (let i=0;i<6;i++) {
