@@ -45,6 +45,8 @@ npm ci
 npm run dev
 ```
 
+Open the local URL printed by Vite. To preview the production build locally, run `npm run build` and then `npm run preview`.
+
 Click or tap to move with **Select** active, or use WASD, arrow keys or the mobile stick. Choose tools with **1–7**, click **Save World**, and press **X** to open X-Ray. The pause menu has sound and reduced-motion options. Normal saves use IndexedDB and stay with the browser origin. Each play link has its own local saves.
 
 ## How it fits together
