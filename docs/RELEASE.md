@@ -1,6 +1,6 @@
 # SAVEPOINT release guide
 
-The v1.0.0 archive is for private evaluation. Complete the [story audio review](../STORY_AUDIO_REVIEW.md) and confirm permission for the supplied artwork in the [asset credits](../public/art/CREDITS.txt) before public distribution. Record the scope of the approval and attribution terms there.
+The v1.0.0 draft remains the original evaluation package. The project owner cleared the current Milestone 6 assets and approved deployment to the GitHub Pages project URL. See the [story audio review](../STORY_AUDIO_REVIEW.md) for the approval record.
 
 ## Repeatable package
 
@@ -18,7 +18,7 @@ Hosting needs HTTPS for Web Crypto and normal browser persistence. Vite's relati
 | Netlify | For a Git-based build, use Node 24, build command `npm run build`, and publish directory `dist`. For drag-and-drop deployment, extract the ZIP and upload the folder containing `index.html`. [Vite setup](https://docs.netlify.com/build/frameworks/framework-setup-guides/vite/) |
 | GitHub Pages | After approval, select GitHub Actions as the Pages source and run the manual workflow from `main`. Enter the review confirmation requested by the workflow. Confirm that the repository's current plan supports Pages with its existing visibility. [Custom workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) |
 
-Compatibility checks use local static servers at `/`, `/SAVEPOINT/` and `/preview/games/savepoint/`. They cover runtime assets, an audio fetch in each category, a real save and IndexedDB status. Live provider deployments are pending approval.
+Compatibility checks use local static servers at `/`, `/SAVEPOINT/` and `/preview/games/savepoint/`. They cover runtime assets, an audio fetch in each category, a real save and IndexedDB status. GitHub Pages uses its own project URL. The custom-domain site is hosted independently. Neither site shares browser saves with the other.
 
 ## Release history
 

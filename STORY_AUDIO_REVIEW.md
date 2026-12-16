@@ -19,3 +19,7 @@ The original package inventory reports successful MP3 decoding. The names indica
 Edge decoded all 29 runtime MP3 files. The durations of all 13 narration clips were within 0.2 seconds of the manifest. The first and last 25 ms of every narration clip were below the audit's signal threshold. This checks edge activity and file timing. Spoken wording and clipped phonemes still require listening.
 
 The raw village ambience and rain loops contained endpoint sample jumps of approximately 0.51 and 0.27 on a normalized signal. The player fades into an overlapping copy at the loop boundary. Audible loop and track transitions remain on the listening checklist.
+
+## Deployment authorization
+
+The project owner confirmed public redistribution clearance for the runtime narration, music, sound effects and supplied artwork, and approved deploying Milestone 6 through the independent GitHub Pages site. This records owner confirmation for this build. The listening checklist remains the record of editorial review.

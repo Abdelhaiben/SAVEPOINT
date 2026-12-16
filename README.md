@@ -1,48 +1,66 @@
+<div align="center">
+
 # SAVEPOINT
 
-SAVEPOINT is an interactive research game about incremental backups, block reuse and point-in-time recovery. Build a village, save memories in two vaults and see which versions you can restore after a storm.
+**A cozy island adventure about cloud backups and recovery**
 
-![Blossom Harbor gameplay](screenshots/expedition/scene-5.png)
+<img src="docs/media/savepoint-hero.webp" alt="SAVEPOINT title screen with the Island Keeper, Blossom Harbor and its two memory vaults" width="1080">
 
-## Research model
+[**Play on the project site**](https://savepoint.jvpass.space/) · [**Play on GitHub Pages**](https://abdelhaiben.github.io/SAVEPOINT/) · [Releases](https://github.com/Abdelhaiben/SAVEPOINT/releases)
 
-Both strategies receive the same 1,024-byte world in Comparison mode. The world has 64 fixed-size, 16-byte records. The Copy Vault stores a complete copy of each accepted memory. The Smart Vault stores unique blocks and ordered manifests, and frees a physical block only when no retained memory references it. Recovery verifies the reconstructed payload with SHA-256 before loading it.
+</div>
 
-Try the Peaceful workload in **Classroom Demo** at the default 160-block capacity. After A and B, Copy holds 128 blocks and rejects C with only 32 free. Smart accepts C using 72 blocks in total. After the storm, compare which memories each vault can restore. With manual edits, results follow the saved bytes. The figures model payload blocks and exclude metadata overhead. Comparisons of storage saved use matched retained histories. See [GAME_SPEC.md](GAME_SPEC.md) and [REFERENCES.md](REFERENCES.md).
+## Build a village. See what survives.
 
-## Play locally
+Save the island, make a few changes, and call the storm. Your latest work survives only if a vault actually retained the memory you need. SAVEPOINT turns a university research question into a playable experiment. Given the same workload and capacity, how much can block reuse preserve?
 
-Use Node.js 22.12+ and run:
+| Mode | What to do |
+| --- | --- |
+| **Adventure** | Build and save three memories, then try to recover the festival. |
+| **Sandbox** | Edit either island, change vault capacity, and run your own storage experiment. |
+| **Classroom Demo** | Pause or step through the same workload in both vaults. |
+| **Story Mode** | Follow the narrated Keeper adventure from spring through winter and compare both verified recoveries. |
+
+<table>
+<tr>
+<td align="center"><img src="screenshots/living-village/garden-1280.png" alt="Building and walking around Blossom Harbor"><br><b>Blossom Harbor</b></td>
+<td align="center"><img src="screenshots/milestone-6/recovery-desktop.png" alt="Winter recovery comparison showing four differing plots for Copy B and none for Smart C"><br><b>Verified recovery comparison</b></td>
+</tr>
+</table>
+
+[Snowy Classic Island](screenshots/world-redesign/classic-1280.png) · [Storage X-Ray](screenshots/xray-clarity/storage-1280.png)
+
+## The experiment
+
+Comparison sends the same **1,024-byte world** to each vault. It consists of 64 fixed-size records of 16 bytes. **Copy Vault** stores a complete copy per accepted save. **Smart Vault** stores unique blocks with ordered references and frees a block once its last reference is removed. Both vaults verify the reconstructed world with SHA-256 before restoring it.
+
+At the default 160-block capacity, try the **Peaceful** classroom workload. Copy keeps A and B at 128 blocks total and rejects C. Smart retains A, B and C in 72 blocks. After the storm, Copy B differs on four plots and Smart C matches all 64. X-Ray shows the actual records and references. The counts cover modeled payload storage. They exclude metadata and should be compared across matched retained histories. [Research model](GAME_SPEC.md) · [References](REFERENCES.md)
+
+## Run locally
+
+Use Node.js 22.12 or later on the 22.x line, or Node.js 24.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-- **Adventure** guides you through saving memories, weathering a storm and recovering the village. **Sandbox** allows free building and early storms. Choose Blossom Harbor or snowy Classic Island independently of the workload and backup strategy.
-- **Classroom Demo** starts paused and can advance one action at a time. **Story Mode** runs the narrated village story in an isolated session with captions and playback controls.
-- With Select active, click or tap to walk, use WASD or the arrow keys, or drag the touch joystick. Use 1–7 to select a tool, then click or tap a plot to edit. **Save World** captures the current world. Open **X-Ray** with X to compare memories, inspect blocks, and manage retained backups. Escape returns to the island.
-- Pause opens sound, reduced-motion and other settings. **Continue** resumes an IndexedDB save on the same browser origin. Clearing site data or changing origins can affect access to a save.
+Click or tap to move with **Select** active, or use WASD, arrow keys or the mobile stick. Choose tools with **1–7**, click **Save World**, and press **X** to open X-Ray. The pause menu has sound and reduced-motion options. Normal saves use IndexedDB and stay with the browser origin. Each play link has its own local saves.
 
-[Classic Island](screenshots/world-redesign/classic-1280.png) · [Storage X-Ray](screenshots/xray-clarity/storage-1280.png) · [Cinematic festival](screenshots/expedition/scene-7.png)
+## How it fits together
 
-## Architecture
-
-| Area | Files |
+| Responsibility | Implementation |
 | --- | --- |
-| Binary records and scenarios | [world.ts](src/world.ts) |
-| Vaults, manifests and integrity | [storage.ts](src/storage.ts) |
-| Validated local sessions | [persistence.ts](src/persistence.ts) |
-| Phaser scene, geometry and interaction | [island.ts](src/island.ts), [terrain.ts](src/terrain.ts) |
-| Story playback and isolated session | [story-director.ts](src/story-director.ts), [story-session.ts](src/story-session.ts) |
-| Storage inspection | [xray-model.ts](src/xray-model.ts), [timeline.ts](src/timeline.ts) |
+| World, scenarios and record encoding | [`world.ts`](src/world.ts) |
+| Independent vaults and recovery integrity | [`storage.ts`](src/storage.ts) |
+| Validated browser saves | [`persistence.ts`](src/persistence.ts) |
+| Phaser scene and interactive X-Ray | [`island.ts`](src/island.ts), [`xray-model.ts`](src/xray-model.ts) |
+| Narrated scenes and isolated storage session | [`story-director.ts`](src/story-director.ts), [`story-session.ts`](src/story-session.ts) |
 
-TypeScript and Vite build the Phaser game and local assets into a static site. No server-side database or account is required.
+TypeScript, Phaser and Vite produce a static browser build. Run `npm test`, `npm run build` and `npm run test:browser` for verification. `npm run release` also packages the build and writes the SHA-256 checksum. [Release and hosting guide](docs/RELEASE.md)
 
-## Verify, package and host
+## Releases and credits
 
-Run `npm test`, `npm run build` and `npm run test:browser`. Browser tests use Microsoft Edge. With Python 3 installed, `npm run release` runs unit tests, builds, validates the archive, runs browser regressions and writes the ZIP and SHA-256 file under `release/`.
+See [GitHub Releases](https://github.com/Abdelhaiben/SAVEPOINT/releases) for published downloads and [CHANGELOG.md](CHANGELOG.md) for milestone notes. See [PROGRESS.md](PROGRESS.md) for verification history and the [documentation index](docs/README.md) for project records.
 
-Serve the contents of `dist/` over HTTPS with `index.html` at the site root or at the desired subpath. Provider instructions, the manual GitHub Pages workflow and release approval steps are in the [release guide](docs/RELEASE.md).
-
-[Changelog](CHANGELOG.md) · [Documentation index](docs/README.md) · [Development rules](AGENTS.md) · [Asset credits](public/art/CREDITS.txt)
+Built with Phaser, Pixelify Sans and Kenney Tiny Town alongside original and supplied SAVEPOINT artwork and recordings. See the [asset credits and licenses](public/art/CREDITS.txt) and [story audio review](STORY_AUDIO_REVIEW.md).

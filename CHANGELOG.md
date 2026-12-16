@@ -15,3 +15,9 @@ Publishing awaits voice, music, effects and supplied artwork clearances and a li
 ## Earlier milestones
 
 The [progress log](PROGRESS.md) preserves the milestone history, screenshots and observed results.
+
+## Milestone 6
+
+- Story Mode follows Blossom Harbor in spring and snowy Classic Island in winter.
+- The recovery scene places both verified vault outcomes side by side and highlights plots that differ from the pre-storm village.
+- GitHub README adds a title-screen banner, gameplay images and direct play links. The release guide documents the independent Pages site.
