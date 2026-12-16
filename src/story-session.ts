@@ -17,7 +17,10 @@ export class StorySession {
   world: Tile[]=peacefulIsland()
   scars: number[]=[]
   preStorm?: Awaited<ReturnType<typeof prepareWorld>>
-  previews?: { copy: Tile[]; smart: Tile[]; copyLost: number; smartLost: number }
+  previews?: {
+    copy: Tile[]; smart: Tile[]; copyLost: number; smartLost: number
+    copyId: string; smartId: string; copyChanged: number[]; smartChanged: number[]
+  }
   changedCells: number[]=[]
   verifiedDigest?: string
   private next=0
@@ -67,12 +70,16 @@ export class StorySession {
         'Storm damage or vault integrity could not be confirmed.')
     } else if (index===9) {
       const before=this.preStorm
-      verify(before&&copy.points.at(-1)?.id==='B'&&smart.points.at(-1)?.id==='C','The expected recovery points are unavailable.')
-      const [b,c]=await Promise.all([copy.restore('B'),smart.restore('C')])
+      const copyPoint=copy.points.at(-1), smartPoint=smart.points.at(-1)
+      verify(before&&copyPoint?.id==='B'&&smartPoint?.id==='C','The expected recovery points are unavailable.')
+      const [b,c]=await Promise.all([copy.restore(copyPoint.id),smart.restore(smartPoint.id)])
       const [copyData,smartData]=await Promise.all([prepareWorld(b),prepareWorld(c)])
-      const copyLost=differences(before.hashes,copyData.hashes),smartLost=differences(before.hashes,smartData.hashes)
+      const changed=(hashes:readonly string[])=>before.hashes.flatMap((hash,id)=>hash===hashes[id]?[]:[id])
+      const copyChanged=changed(copyData.hashes), smartChanged=changed(smartData.hashes)
+      const copyLost=copyChanged.length, smartLost=smartChanged.length
       verify(copyLost===4&&smartLost===0&&smartData.digest===before.digest,'The recovery previews did not match the expected changes.')
-      this.previews={copy:decodeWorld(b),smart:decodeWorld(c),copyLost,smartLost}
+      this.previews={copy:decodeWorld(b),smart:decodeWorld(c),copyLost,smartLost,
+        copyId:copyPoint.id,smartId:smartPoint.id,copyChanged,smartChanged}
     } else if (index===10) {
       const bytes=await smart.restore('C')
       const verified=await prepareWorld(bytes)

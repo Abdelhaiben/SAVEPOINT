@@ -50,6 +50,7 @@ test('the real recordings drive all 13 scenes and preserve the regular save',asy
     await expect(panel(page)).toHaveAttribute('data-scene',scene.id,{timeout:20000})
     await expect(panel(page)).toHaveAttribute('data-phase','voice')
     await expect(page.locator('#story-caption')).toHaveText(scene.subtitle)
+    await expect(panel(page)).toHaveAttribute('data-season',index>=7&&index<12?'winter':'spring')
     if(stages[index]) await shot(page,stages[index]+'-desktop')
     if(index===0) {
       await page.waitForFunction(()=>(window.storyTestVoices[0]?.currentTime??0)>.15)
@@ -61,6 +62,9 @@ test('the real recordings drive all 13 scenes and preserve the regular save',asy
     }
     if(index===7) await expect(page.locator('#story-evidence')).toContainText('72 / 160 · 4 new, 60 reused')
     if(index===9) {
+      await expect(page.locator('#story-evidence .copy')).toContainText('Full Backup · Memory B')
+      await expect(page.locator('#story-evidence .smart')).toContainText('Incremental Snapshot · Memory C')
+      await expect(page.locator('#story-evidence .story-pair img')).toHaveCount(2)
       await expect(page.locator('#story-evidence')).toContainText('4 plots lost')
       await expect(page.locator('#story-evidence')).toContainText('0 plots lost')
     }

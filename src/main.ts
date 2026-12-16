@@ -11,7 +11,7 @@ import { bindMovePad } from './move-pad'
 import { StoryDirector } from './story-director'
 import { storyMap, type StorySession } from './story-session'
 import { storyMarkup } from './story-ui'
-import { showStoryScene, storyBeat } from './story-presentation'
+import { showStoryScene, storyBeat, storySeason } from './story-presentation'
 import { cloud, ocean } from './terrain'
 import { hudVine, icon, sprite } from './art'
 import { Island, type CellState } from './island'
@@ -1804,7 +1804,9 @@ function playStory() {
   const director=new StoryDirector({
     scene(index,scene,session) {
       storyPanel.dataset.scene=scene.id
-      get('story-chapter').textContent=(index+1)+' / 13 · '+scene.title
+      const season=storySeason(index)
+      storyPanel.dataset.season=season
+      get('story-chapter').textContent=(index+1)+' / 13 · '+scene.title+' · '+(season==='winter'?'Winter':'Spring')
       get('effects').replaceChildren()
       storyCaption.replaceChildren()
       let offset=0

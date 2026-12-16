@@ -92,3 +92,40 @@
 @media(max-width:400px){#story-finale button{font-size:15px;padding-inline:6px}}
 @media(max-width:345px){.transport,.transport .story-actions{gap:1px}}
 @media(min-width:801px){#story-skip,#story-repeat{font-size:15px;gap:4px}}
+
+/* The same winter lighting frames both verified outcomes. */
+#story-panel .recovery-comparison{
+ top:clamp(72px,15vh,150px);left:50%;right:auto;transform:translateX(-50%);
+ width:min(1000px,95%);max-width:none;padding:12px 16px;
+ color:#fff6d9;background:#102c40f5;border:2px solid #d3a76f;box-shadow:0 8px 24px #0e1d32a8;
+}
+.recovery-comparison strong{font-size:clamp(18px,2.5vw,30px);text-align:center}
+.recovery-comparison small{text-align:center;color:#dbe6ed}
+.recovery-comparison .story-pair figure{
+ border:2px solid var(--vault-color);border-radius:5px;overflow:hidden;background:#173249;
+}
+.recovery-comparison .copy{--vault-color:#ffc178}
+.recovery-comparison .smart{--vault-color:#88f2ed}
+.recovery-comparison .story-pair img{
+ max-height:min(30dvh,235px);object-fit:contain;image-rendering:pixelated;
+}
+.recovery-comparison figcaption{display:grid;gap:3px;padding:6px 8px;color:var(--vault-color)}
+.recovery-comparison figcaption span:last-child{color:#fff6d9}
+@media(max-width:590px){
+ #story-panel .recovery-comparison{padding:8px;top:80px}
+ .recovery-comparison .story-pair{gap:5px}
+}
+@media(max-height:500px) and (min-width:590px){
+ #story-panel .recovery-comparison{top:44px;width:min(720px,92%);padding:5px 8px}
+ .recovery-comparison .story-pair img{display:block;max-height:27dvh}
+ .recovery-comparison figcaption{padding:3px 6px}
+}
+@media(prefers-reduced-motion:no-preference){
+ #app.cinematic:not(.reduced) #story-panel:is([data-scene="08-no-room"],[data-scene="13-goodbye"])::after{
+  content:"";position:absolute;inset:0;z-index:5;pointer-events:none;
+  background:linear-gradient(145deg,#d9fbff,#add7f3 52%,#fff2c2);
+  animation:season-reveal 950ms ease-out both;
+ }
+ #app.cinematic:not(.reduced) #story-panel[data-paused="true"]::after{animation-play-state:paused}
+ @keyframes season-reveal{from{opacity:1}to{opacity:0}}
+}

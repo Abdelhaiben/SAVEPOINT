@@ -4,6 +4,9 @@ import { storageStates } from './xray-model'
 import { storyMap, type StorySession } from './story-session'
 import { center } from './terrain'
 
+// The calendar is scene presentation. Vaults receive the same world records in every season.
+export const storySeason=(index:number)=>index<7?'spring':index<12?'winter':'spring'
+
 const garden={x:165,y:147}
 const square={x:193,y:123}
 const path={x:173,y:128}
@@ -71,6 +74,9 @@ export function storyBeat(island:Island,index:number,t:number,session:StorySessi
 
 export function showStoryScene(island:Island,index:number,session:StorySession,evidence:HTMLElement) {
   const shot=shots[index]
+  const season=storySeason(index)
+  const map=season==='winter'?'classic':storyMap
+  island.setMap(map)
   island.setWorld(session.world)
   if(index===4||index===6) island.stageVillage(session.changedCells,index===6,0)
   if(index===7||(index===12&&session.verifiedDigest)) island.stageVillage(session.changedCells,true,1)
@@ -82,6 +88,8 @@ export function showStoryScene(island:Island,index:number,session:StorySession,e
   if(index===10) island.showRecovery()
   evidence.replaceChildren()
   evidence.hidden=false
+  delete evidence.dataset.rejected
+  evidence.classList.toggle('recovery-comparison',index===9)
 
   const attempt=session.attempts.at(-1)
   if ([3,5,7].includes(index)&&attempt) {
@@ -94,20 +102,33 @@ export function showStoryScene(island:Island,index:number,session:StorySession,e
   } else if (index===8) {
     evidence.textContent=session.scars.length+' plots damaged. Stored memories are safe.'
   } else if (index===9&&session.previews) {
-    const {copy,smart,copyLost,smartLost}=session.previews
+    const {copy,smart,copyLost,smartLost,copyId,smartId,copyChanged,smartChanged}=session.previews
     const layout=document.createElement('div')
     layout.className='story-pair'
-    for (const [title,tiles,lost] of [['Copy · Memory B',copy,copyLost],['Smart · Memory C',smart,smartLost]] as const) {
+    const heading=document.createElement('strong')
+    heading.textContent='What each vault can restore'
+    for (const outcome of [
+      {kind:'copy',title:'Full Backup',id:copyId,tiles:copy,lost:copyLost,changed:copyChanged},
+      {kind:'smart',title:'Incremental Snapshot',id:smartId,tiles:smart,lost:smartLost,changed:smartChanged},
+    ]){
+      const {kind,title,id,tiles,lost,changed}=outcome
       const figure=document.createElement('figure')
+      figure.className=kind
       const image=new Image()
-      image.alt=''
-      image.src=island.mapThumbnail(storyMap,tiles,true)??''
+      image.alt=lost?title+' recovery with differing plots outlined':title+' recovery matching the pre-storm village'
+      image.src=island.mapThumbnail(map,tiles,false,false,changed)??''
       const caption=document.createElement('figcaption')
-      caption.textContent=title+' · '+lost+' plots lost'
+      const name=document.createElement('b')
+      name.textContent=title+' · Memory '+id
+      const result=document.createElement('span')
+      result.textContent=lost+' plots lost'+(lost?'':' · All edits retained')
+      caption.append(name,result)
       figure.append(image,caption)
       layout.append(figure)
     }
-    evidence.append('Verified recovery previews',layout)
+    const note=document.createElement('small')
+    note.textContent='SHA-256 verified in both vaults. Outlines show differences from just before the storm.'
+    evidence.append(heading,layout,note)
   } else if (index===10&&session.verifiedDigest) {
     evidence.textContent='Smart Vault restored Memory C. SHA-256 verified. All 64 blocks match the pre-storm island.'
   } else if (index===11&&attempt&&session.reference) {

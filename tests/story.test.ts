@@ -17,7 +17,10 @@ it('uses actual vaults for the full story and keeps the baseline outside the run
   expect(run.storage.smart.used).toBe(72)
   expect(run.storage.copy.points.map(point=>point.id)).toEqual(['A','B'])
   await run.enter(9)
-  expect(run.previews).toMatchObject({copyLost:4,smartLost:0})
+  expect(run.previews).toMatchObject({copyId:'B',smartId:'C',copyLost:4,smartLost:0,
+    copyChanged:run.changedCells,smartChanged:[]})
+  expect(encodeWorld(run.previews!.copy)).toEqual(await run.storage.copy.restore('B'))
+  expect(encodeWorld(run.previews!.smart)).toEqual(await run.storage.smart.restore('C'))
   expect(encodeWorld(run.world)).toEqual(damaged)
   await run.enter(10)
   await run.enter(11)

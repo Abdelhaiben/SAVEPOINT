@@ -321,7 +321,8 @@ export class Island extends Phaser.Scene {
 
   get artReady() { return this.laidOut }
 
-  mapThumbnail(map: MapId, tiles: readonly Tile[]=peacefulIsland(), compact=false, transparent=false) {
+  mapThumbnail(map: MapId, tiles: readonly Tile[]=peacefulIsland(), compact=false, transparent=false,
+    changed:readonly number[]=[]) {
     if (!this.laidOut) return
     const ctx=canvas(WORLD_W,WORLD_H)
     ctx.imageSmoothingEnabled=false
@@ -352,6 +353,17 @@ export class Island extends Phaser.Scene {
       const texture=art(key)
       const width=Math.round(texture.width*scale),height=Math.round(texture.height*scale)
       ctx.drawImage(texture,Math.round(x-width/2),Math.round(y-height*anchor),width,height)
+    }
+    for(const id of changed){
+      const [x,y]=cellOrigin(id)
+      ctx.fillStyle='#ffad3d40'
+      ctx.fillRect(x,y,CELL_W,CELL_H)
+      ctx.lineWidth=2
+      ctx.strokeStyle='#552831'
+      ctx.strokeRect(x+1,y+1,CELL_W-2,CELL_H-2)
+      ctx.lineWidth=1
+      ctx.strokeStyle='#ffec9e'
+      ctx.strokeRect(x+1.5,y+1.5,CELL_W-3,CELL_H-3)
     }
     if (!compact) return ctx.canvas.toDataURL()
     const thumbnail=canvas(112,64)
