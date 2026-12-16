@@ -2,7 +2,8 @@ import { random } from './pixel'
 
 const cueNotes = {
   save:[392,523,659], delete:[293,196], storm:[65,43], recover:[330,440,587,660],
-  blocked:[247,185],
+  blocked:[247,185], pick:[660], plant:[587,880], build:[220,330],
+  erase:[330,220], chime:[659,988,1319], step:[105], plank:[165],
 } as const
 type Cue = keyof typeof cueNotes
 
@@ -60,15 +61,18 @@ export class IslandAudio {
     const context=this.context
     const bus=this.effects
     if (!this.enabled||!context||!bus||context.state!=='running'||document.hidden) return
+    const foot=cue==='step'||cue==='plank'
+    const short=foot||cue==='pick'
     cueNotes[cue].forEach((frequency,index)=>{
       const start=context.currentTime+index*.075
       const oscillator=context.createOscillator()
       const volume=context.createGain()
       oscillator.type='triangle'
       oscillator.frequency.value=frequency
+      if(foot) oscillator.frequency.exponentialRampToValueAtTime(frequency*.48,start+.075)
       volume.gain.setValueAtTime(.001,start)
-      volume.gain.exponentialRampToValueAtTime(.05,start+.025)
-      volume.gain.exponentialRampToValueAtTime(.001,start+.22)
+      volume.gain.exponentialRampToValueAtTime(foot?.022:short?.018:.05,start+(short?.007:.025))
+      volume.gain.exponentialRampToValueAtTime(.001,start+(short?.08:.22))
       oscillator.connect(volume).connect(bus)
       oscillator.onended=()=>{oscillator.disconnect();volume.disconnect()}
       oscillator.start(start)

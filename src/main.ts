@@ -1,3 +1,4 @@
+import {fragments} from './memory-light'
 import Phaser from 'phaser'
 import '@fontsource/pixelify-sans/700.css'
 import './style.css'
@@ -5,6 +6,8 @@ import './xray-clarity.css'
 import './title-screen.css'
 import './storybook.css'
 import './story.css'
+import './play.css'
+import { bindMovePad } from './move-pad'
 import { StoryDirector } from './story-director'
 import { storyMap, type StorySession } from './story-session'
 import { storyMarkup } from './story-ui'
@@ -66,6 +69,7 @@ get('hud').innerHTML = `
     </div>
   </header>
   <div class="clock wood" id="clock" role="group" aria-label="Day speed">
+    <time id="island-time" title="Island time · Dawn starts at 08:00">08:00</time>
     <button type="button" data-speed="0" aria-label="Pause day">Ⅱ</button>
     <button type="button" data-speed="1" aria-pressed="true">1×</button>
     <button type="button" data-speed="2">2×</button>
@@ -79,6 +83,7 @@ get('hud').innerHTML = `
     <div id="shrine-flow" hidden></div></div>
   </section>
   <section class="objective parchment" id="objective" aria-label="Current objective">
+    <strong id="quest"></strong>
     <p id="goal"></p><div class="objective-actions"><button id="adventure-menu" type="button">Adventure menu</button><button id="guide" type="button"></button>
       <button id="storm" type="button" hidden>Call the storm</button>
       <button id="find-recovery" type="button" hidden>Find a recovery point</button>
@@ -86,6 +91,14 @@ get('hud').innerHTML = `
   </section>
   <div class="toast" id="toast" role="status" hidden></div>
   <p id="local-warning" class="local-warning parchment" hidden role="alert"></p>
+  <div id="walk-controls">
+    <div id="move-pad" aria-label="Drag to walk" role="group"><i></i></div>
+    <button id="follow" type="button" aria-pressed="false" class="wood" title="Follow Keeper (F)">Follow Keeper</button>
+  </div>
+  <div id="edit-controls">
+    <button id="undo-edit" type="button" class="wood" disabled>Undo</button>
+    <button id="done-edit" type="button" class="wood">Done</button>
+  </div>
   <div class="toolbelt parchment" id="toolbelt" role="group" aria-label="Building tools">
     ${tools.map(({name,label,item}, index) => `<button type="button" data-tool="${name}"
       aria-keyshortcuts="${index+1}" aria-pressed="false" title="${label} (${index+1})">
@@ -195,7 +208,7 @@ get('hud').innerHTML = `
   </dialog>
   <dialog class="game-dialog parchment journey" id="journey-dialog" aria-labelledby="journey-title">
     <h2 id="journey-title">The Storage Adventure</h2>
-    <p id="journey-current"></p>
+    <p class="journey-note"></p>
     <fieldset class="map-picker"><legend>Choose an environment</legend>
       ${Object.entries(mapNames).map(([id,name])=>`<label>
         <input type="radio" name="journey-map" value="${id}">
@@ -205,25 +218,29 @@ get('hud').innerHTML = `
     <fieldset id="journey-strategies" class="strategy-grid"><legend>Choose your backup strategy</legend>
       ${(['copy','smart','comparison'] as const).map(kind=>`<label class="${kind}">
         <input type="radio" name="journey-strategy" value="${kind}">${picture(kind==='comparison'?icons.gem:vaultArt(kind==='smart').toDataURL())}
-        <b>${strategyNames[kind]}</b><small>${kind==='copy'?'Store the entire island at every save.':kind==='smart'?'Store a baseline first. Reuse identical blocks afterward.':'Send identical island data to both vaults.'}</small></label>`).join('')}
+        <b>${strategyNames[kind]}</b><small>${kind==='copy'?'Copy every block each time.':kind==='smart'?'Reuse blocks you already saved.':'Try both on the same island.'}</small></label>`).join('')}
     </fieldset>
-    <div class="journey-options">
+    <details id="journey-extra"><summary id="journey-options-title"></summary><div class="journey-options">
       <label>Workload <select id="journey-island"><option value="peaceful">Peaceful Island</option><option value="chaos">Island of Chaos</option></select></label>
       <label>Capacity <select id="journey-capacity">${capacities.map(capacity=>'<option value="'+capacity+'">'+(capacity===Infinity?'Unlimited':capacity+' blocks')+'</option>').join('')}</select></label>
-    </div>
-    <div class="dialog-actions">
-      <button class="wood" id="begin-adventure" type="button">Adventure</button><button class="plain-action" id="begin-sandbox" type="button">Sandbox</button>
-      <button class="plain-action" id="journey-continue" type="button">Continue</button><button class="plain-action" id="journey-settings" type="button">Settings</button>
-      <button class="plain-action" id="run-demo" type="button">Run guided demo</button>
-      <button class="plain-action" id="journey-back" type="button" hidden>Back to main menu</button>
-    </div>
-    <p class="journey-note">The optional Comparison demo attempts three scheduled saves, then pauses for your recovery decision.</p>
-  </dialog>
+    </div></details>
+    <footer class="start-strip">
+      <strong id="journey-current" aria-live="polite"></strong>
+      <div class="dialog-actions">
+        <button class="wood" id="begin-adventure" type="button" aria-label="Adventure">Start Adventure</button>
+        <button class="wood" id="begin-sandbox" type="button" aria-label="Sandbox">Start Sandbox</button>
+      </div>
+      <div class="other-options">
+        <button id="journey-continue" type="button">Keep playing</button>
+        <button id="run-demo" type="button">Run guided demo</button>
+        <button id="journey-back" type="button" hidden>Back to main menu</button>
+      </div>
+    </footer>  </dialog>
   <dialog class="game-dialog parchment" id="menu-dialog" aria-labelledby="menu-title">
     <h2 id="menu-title">SAVEPOINT</h2>
     <p id="paused-scenario"></p>
     <p id="local-status" aria-live="polite">Opening local save…</p>
-    <details class="menu-help"><summary>How to play</summary><p>Place buildings and plants, then Save World. Open X-Ray to manage memories in each vault. Call the storm when you are ready to try a recovery.</p></details>
+    <details class="menu-help"><summary>How to play</summary><p>Choose Select to walk. Tap a destination, use WASD or arrow keys, or drag the thumbstick. Hold Shift to run. F toggles the camera. Tap a neighbor to chat or press E beside a landmark. Select the shrine or a vault to inspect it. Choose a tool and release over a plot to build. Drag paths, fences or flowers with the mouse. Place again for another style. Undo with Ctrl+Z and press Escape to finish. Save World keeps a memory. Open X-Ray to manage memories in each vault. Call the storm when you are ready to try a recovery.</p></details>
     <div class="settings">
       <label for="scenario-choice">Island</label><select id="scenario-choice">
         <option value="peaceful">Peaceful Island</option><option value="chaos">Island of Chaos</option>
@@ -308,6 +325,19 @@ const game=new Phaser.Game({
 })
 
 game.events.on('visual-day',(day:number)=>{visualDay=day;paintDay()})
+game.events.on('island-time',(minute:number)=>{
+  const time=get('island-time')
+  time.textContent=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')
+  time.classList.toggle('after-dark',minute>=18*60||minute<6*60)
+})
+// Follow the actual meter panel, including changes in strategy, wrapping and Memory Flow.
+const dockController=()=>{
+  const panel=get('observatory').getBoundingClientRect()
+  const bottom=panel.width&&panel.right>innerWidth-100?innerHeight-panel.top+10:110
+  get('app').style.setProperty('--pad-bottom',bottom+'px')
+}
+new ResizeObserver(dockController).observe(get('observatory'))
+window.addEventListener('resize',dockController)
 
 const notify = (message: string) => {
   const toast=get('toast')
@@ -317,7 +347,36 @@ const notify = (message: string) => {
   toastTimer=window.setTimeout(()=>{toast.hidden=true},4100)
 }
 
+const resetPad=bindMovePad(get('move-pad'),(x,y)=>island.steer(x,y))
+function follow(enabled:boolean){
+  get('follow').setAttribute('aria-pressed',String(enabled))
+  get('follow').textContent=enabled?'Whole island':'Follow Keeper'
+  island.followKeeper(enabled)
+}
+get('follow').onclick=()=>follow(get('follow').getAttribute('aria-pressed')!=='true')
+get('done-edit').onclick=()=>chooseTool('select')
+
+const edits:{tiles:Tile[];scars:number[]}[]=[]
+let startStroke=true
+game.events.on('brush-start',()=>{ startStroke=true })
+const undo=get<HTMLButtonElement>('undo-edit')
+undo.onclick=()=>{
+  if(busy||demo.active||storyDirector||xray||tool==='select') return
+  const previous=edits.pop()
+  if(!previous) return
+  world=previous.tiles
+  scars=previous.scars
+  island.restoreScars(scars)
+  changedWorld(true)
+  queueSessionWrite()
+  playCue('erase')
+}
+
 function chooseTool(next: Tool) {
+  resetPad()
+  island.clearKeys()
+  follow(false)
+  get('app').classList.toggle('building',next!=='select')
   tool=next
   island.setTool(next)
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) {
@@ -325,7 +384,7 @@ function chooseTool(next: Tool) {
   }
 }
 
-function usePlot(id: number) {
+function usePlot(id:number,px:number,py:number) {
   if (busy || storyDirector || document.querySelector('dialog[open]')) return
   if (xray) {
     inspectCell(id)
@@ -333,23 +392,68 @@ function usePlot(id: number) {
   }
   if (demo.active) return
   if (tool==='select') {
+    const neighbor=island.greet(px,py)
+    if(neighbor){
+      island.walkTo(neighbor.x+10,neighbor.y+3)
+      notify(neighbor.text)
+      playCue('chime')
+      return
+    }
+    for(const kind of ['shrine','copy','smart'] as const){
+      const p=landmarks[kind]
+      if(Math.abs(px-p.x)>(kind==='shrine'?11:18)||py<p.y-35||py>p.y+3) continue
+      island.walkTo(p.x,p.y+6)
+      playCue('chime')
+      if(kind==='shrine') {
+        notify('Save Shrine · Use Save World to capture this island.')
+        sparkle(...screenPoint(p.x,p.y-16))
+      } else {
+        const vault=storage[kind]
+        notify(vaultNames[kind]+' · '+(storage.active(kind)?
+          vault.used+' blocks stored · '+(vault.points.map(point=>point.id).join(', ')||'No memories yet'):'Inactive on this island'))
+        sparkle(...screenPoint(p.x,p.y-22))
+      }
+      return
+    }
     const tile=world[id]
-    const label=Item[tile.item]
-    notify(tile.item === Item.Empty ? (tile.ground===Ground.Water ? 'Open water' : 'Open meadow') : label)
+    if(!tile) return
+    if(!island.walkTo(px,py)&&tile.ground===Ground.Water) notify('Look for a bridge to cross the water.')
+    if(tile.item===Item.Flowers||tile.item===Item.Tree||tile.item===Item.Garden){
+      sparkle(...screenPoint(px,py))
+      playCue('plant')
+    }
     return
   }
   const next=editTile(world[id],tool)
-  if (next===world[id]) { notify('Choose a plot on land.'); return }
+  if(next===world[id]||tool==='erase'&&world[id].item===Item.Empty){
+    playCue('blocked')
+    notify(next===world[id]?'Choose a plot on land.':'This plot is already clear.')
+    return
+  }
+  if(startStroke){
+    edits.push({tiles:world,scars})
+    if(edits.length>32) edits.shift()
+    startStroke=false
+  }
+  playCue(tool==='erase'?'erase':tool==='flowers'||tool==='tree'?'plant':'build')
+  island.gesture()
   world=world.map(tile=>tile.id===id?next:tile)
   scars=scars.filter(plot=>plot!==id)
   island.repairPlot(id)
-  changedWorld()
+  changedWorld(true)
   queueSessionWrite()
   const {x,y}=island.tileScreenPosition(id)
   sparkle(x,y)
 }
 
-function changedWorld() {
+function screenPoint(x:number,y:number):[number,number] {
+  const point=island.worldScreenPosition(x,y)
+  return [point.x,point.y]
+}
+
+function changedWorld(manual=false) {
+  if(!manual) edits.length=0
+  undo.disabled=!edits.length
   island.setWorld(world)
   selectedVersion='working'
   workingCurrent=false
@@ -388,6 +492,13 @@ function updateObjective() {
   const guide=get<HTMLButtonElement>('guide')
   const storm=get<HTMLButtonElement>('storm')
   const sandbox=experience==='sandbox'||freeBuild
+  const quest=get('quest')
+  const mission=scenario==='peaceful'?'Save the festival':'Save the spring'
+  const restored=stormCalled&&recovery&&!damaged
+  quest.textContent=sandbox?'Sandbox · Free build':restored?
+    (recovery?.lostPlots===0?'Perfect rescue': 'Recovery complete'):
+    mission+' · '+(damaged?'5/5':Math.min(count+1,4)+'/5')
+  quest.classList.toggle('won',Boolean(restored&&!sandbox))
   guide.hidden=sandbox||count===0||count>=3||appliedRound===count
   guide.disabled=busy||demo.active
   storm.hidden=sandbox?damaged:stormCalled||count<3
@@ -398,9 +509,10 @@ function updateObjective() {
     ? 'The storm damaged the island. Restore a memory from an active vault.'
     : 'The storm damaged the island. No retained memory can restore it.'
   else if (freeBuild) goal.textContent='Free build · shape the island at your own pace.'
-  else if (experience==='sandbox') goal.textContent='Sandbox · build, save, or call the storm whenever you’re ready.'
-  else if (stormCalled&&recovery) goal.textContent='Island restored · SHA-256 verified.'
-  else if (!count) goal.textContent='Save the island’s first memory.'
+  else if (experience==='sandbox') goal.textContent='Build freely. Test a storm whenever you like.'
+  else if (stormCalled&&recovery) goal.textContent='Island restored · SHA-256 verified.'+
+    (recovery.lostPlots===undefined?'':recovery.lostPlots===0?' Every plot matches!':' '+recovery.lostPlots+' plots differ.')
+  else if (!count) goal.textContent='Save Memory A. Keep the village safe through the storm.'
   else if (count===1) {
     goal.textContent=appliedRound===1?'Your changes are ready. Save B.':'Change the island, then save B.'
     guide.textContent=scenario==='peaceful'?'Plant the garden':'Bring in autumn'
@@ -706,6 +818,8 @@ function paintInspection(hashes: readonly string[], states: readonly CellState[]
 }
 
 function toggleXray(force = !xray) {
+  resetPad()
+  follow(false)
   xray=force
   island.setInspection(xray)
   get('observatory').hidden=xray
@@ -755,18 +869,24 @@ get('cell').addEventListener('change',event=>{
 })
 get('toolbelt').addEventListener('click',event=>{
   const button=(event.target as HTMLElement).closest<HTMLButtonElement>('button[data-tool]')
-  if (button) chooseTool(button.dataset.tool as Tool)
+  if(button){chooseTool(button.dataset.tool as Tool);playCue('pick')}
 })
 window.addEventListener('keydown',event=>{
   if (storyDirector || document.querySelector('dialog[open]')) return
   if (event.key==='Escape'&&xray) { toggleXray(false); get('xray').focus() }
   if (event.target instanceof HTMLSelectElement || event.target instanceof HTMLInputElement) return
   const key=event.key.toLowerCase()
-  if (!xray&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&/^(w|a|s|d|arrow(up|down|left|right))$/.test(key)) {
-    event.preventDefault()
+  if (!xray&&!demo.active&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&/^(shift|w|a|s|d|arrow(up|down|left|right))$/.test(key)) {
+    if(key!=='shift') event.preventDefault()
     island.setKey(key,true)
   }
   if (event.repeat) return
+  if(!xray&&!demo.active){
+    if(key==='e'&&tool==='select'&&!event.ctrlKey&&!event.metaKey&&!event.altKey) island.interact()
+    if(key==='escape') chooseTool('select')
+    if(key==='f'&&tool==='select'&&!event.ctrlKey&&!event.metaKey) get('follow').click()
+    if(key==='z'&&(event.ctrlKey||event.metaKey)&&tool!=='select'){event.preventDefault();undo.click()}
+  }
   const choice=tools[Number(event.key)-1]
   if (choice && !xray) chooseTool(choice.name)
   if (event.key.toLowerCase()==='x' && !event.ctrlKey && !event.metaKey && !get<HTMLButtonElement>('xray').disabled) toggleXray()
@@ -801,45 +921,52 @@ function sparkle(x: number, y: number) {
 
 function sendCrystals(attempt: Attempt, only?: VaultKind, source=storage) {
   if (reduced()) return
-  for (const [kind,result] of [['copy',attempt.copy],['smart',attempt.smart]] as const) {
-    if (!source.active(kind)||(only&&kind!==only)) continue
-    const p=landmarks[kind]
-    const target=island.worldScreenPosition(p.x,p.y-10)
-    if (!result.accepted||result.reused) {
-      const tag=document.createElement('span')
-      tag.className='flow-tag '+(result.accepted?'reuse':'blocked')
-      tag.textContent=result.accepted?result.reused+' reused':'Blocked'
-      tag.style.left=target.x+'px'
-      tag.style.top=(target.y-20)+'px'
-      get('effects').append(tag)
-      void tag.animate([{opacity:0,transform:'translate(-50%, 0)'},{opacity:1,offset:.25},
-        {opacity:0,transform:'translate(-50%, -18px)'}],{duration:1100}).finished.then(()=>tag.remove())
-    }
-    if (!result.accepted||!result.needed) continue
-    const sources=result.hashes.map((_,id)=>id).filter(id=>!result.presentBefore[id])
-    const batchSize=Math.ceil(sources.length/8)
-    sources.filter((_,i)=>i%batchSize===0).forEach((_,i)=>{
+  if(!storyDirector&&!xray&&get('follow').getAttribute('aria-pressed')==='true') follow(false)
+  const effects=get('effects')
+  effects.querySelectorAll('.memory-bit,.flow-tag').forEach(node=>node.remove())
+  const shrine=island.worldScreenPosition(landmarks.shrine.x,landmarks.shrine.y-20)
+  const scale=Math.min(1,innerWidth/900)
+  for (const kind of source.activeKinds) {
+    if(only&&kind!==only) continue
+    const result=attempt[kind],p=landmarks[kind]
+    const target=island.worldScreenPosition(p.x,p.y-12)
+    if(result.accepted) island.gesture()
+    const tag=document.createElement('span')
+    tag.className='flow-tag '+(result.accepted?kind:'blocked')
+    tag.textContent=result.accepted?result.needed+' new'+(result.reused?' · '+result.reused+' reused':''):'No room'
+    tag.style.left=target.x+'px'
+    tag.style.top=(target.y-(kind==='smart'?91:53)*scale)+'px'
+    effects.append(tag)
+    void tag.animate([{opacity:0},{opacity:1,offset:.12},{opacity:1,offset:.78},{opacity:0}],
+      {duration:1930}).finished.then(()=>tag.remove())
+    let incoming=0
+    for(const {id,reused} of fragments(result)){
       const particle=document.createElement('i')
-      particle.className='crystal '+kind
-      const count=Math.min(batchSize,sources.length-i*batchSize)
-      particle.dataset.count=count>1?'×'+count:''
-      const shrine=island.worldScreenPosition(landmarks.shrine.x,landmarks.shrine.y-20)
-      const x=shrine.x+i*3,y=shrine.y+i%2*6
-      particle.style.left=x+'px'
-      particle.style.top=y+'px'
-      get('effects').append(particle)
-      const dx=target.x-x,dy=target.y-y
-      const fly=particle.animate([{transform:'translate(0,0) rotate(45deg)',opacity:0},
-        {transform:'translate('+dx*.13+'px,'+(dy*.2-22)+'px) rotate(45deg)',opacity:1,offset:.25},
-        {transform:'translate('+dx+'px,'+dy+'px) rotate(45deg)',opacity:.15}],
-      {duration:590,delay:i*38,fill:'backwards',easing:'ease-in-out'})
-      void fly.finished.then(()=>particle.remove())
-    })
+      particle.className='memory-bit '+kind+(reused?' linked':' crystal')
+      particle.dataset.block=String(id+1)
+      const x=target.x+(id%8-3.5)*5*scale
+      const y=target.y+(Math.floor(id/8)-3.5)*4*scale
+      const start=reused?{x,y}:shrine
+      particle.style.left=start.x+'px'
+      particle.style.top=start.y+'px'
+      effects.append(particle)
+      // Existing blocks light up in place. Only allocations travel from the shrine.
+      const dx=x-start.x,dy=y-start.y
+      const path=(t:number)=>{
+        const arch=((kind==='copy'?54:20)+(id%5-2)*6)*scale*Math.sin(Math.PI*t)
+        return 'translate('+dx*t+'px,'+(dy*t-arch)+'px) rotate(45deg)'
+      }
+      const animation=reused?particle.animate([
+        {opacity:0},{opacity:1,offset:.22},{opacity:.7,offset:.84},{opacity:0}
+      ],{duration:1200,delay:id*6,fill:'backwards'}):particle.animate(
+        [0,.2,.4,.6,.8,1].map(t=>({transform:path(t),opacity:t===0||t===1?0:1})),
+        {duration:830,delay:incoming++*Math.min(94,850/result.needed),fill:'backwards'})
+      void animation.finished.then(()=>particle.remove())
+    }
   }
 }
-
 function paintDay() {
-  get('day').textContent='Day '+String(1+Math.min(attempts.length,2)+Number(stormCalled)+visualDay).padStart(2,'0')
+  get('day').textContent='Day '+String(1+visualDay).padStart(2,'0')
 }
 
 function paintObservatory() {
@@ -961,25 +1088,44 @@ function rememberCapacity(kind:CapacityEvent['kind'],id:string) {
   capacityHistory.push({kind,id,copy:storage.copy.used,smart:storage.smart.used})
 }
 
+function previewJourney(){
+  const environment=journey.querySelector<HTMLInputElement>('input[name="journey-map"]:checked')!.value as MapId
+  const kind=journey.querySelector<HTMLInputElement>('input[name="journey-strategy"]:checked')!.value as Strategy
+  const workload=get<HTMLSelectElement>('journey-island')
+  const capacity=get<HTMLSelectElement>('journey-capacity')
+  get('journey-options-title').textContent=workload.selectedOptions[0].text+' · '+capacity.selectedOptions[0].text+'   (Edit)'
+  get('journey-current').textContent=mapNames[environment]+'  ·  '+strategyNames[kind]
+}
+journey.addEventListener('change',previewJourney)
 function openJourney(mode?:TitleMode) {
   if (busy) return
-  stopDemo()
+  if(demo.active){
+    clearTimeout(demo.timer)
+    demo.paused=true
+    paintDemo()
+  }
   journey.classList.toggle('from-title',Boolean(mode))
   get('journey-title').textContent=mode==='demo'?'Classroom Demo':mode==='sandbox'?'Sandbox Setup':
-    mode==='adventure'?'Adventure Setup':'The Storage Adventure'
+    mode==='adventure'?'Adventure Setup':'New island'
   get('begin-adventure').hidden=Boolean(mode&&mode!=='adventure')
   get('begin-sandbox').hidden=Boolean(mode&&mode!=='sandbox')
   get('run-demo').hidden=Boolean(mode&&mode!=='demo')
   get('journey-strategies').hidden=mode==='demo'
   get('journey-continue').hidden=Boolean(mode)
-  get('journey-settings').hidden=Boolean(mode)
+  get('journey-continue').textContent=demo.active?'Back to demo':'Keep playing'
+  get<HTMLDetailsElement>('journey-extra').open=false
   get('journey-back').hidden=!mode
-  journey.querySelector<HTMLElement>('.journey-note')!.hidden=Boolean(mode&&mode!=='demo')
-  get('journey-current').textContent=mapNames[map]+' · '+scenarioNames[scenario]+' · '+strategyNames[storage.strategy]
+  journey.querySelector<HTMLElement>('.journey-note')!.textContent=mode==='sandbox'?
+    'Build at your own pace. Save, call storms and experiment with recovery in any order.':
+    mode==='adventure'?'Grow the village across three saves. Weather the storm and restore every plot for a perfect rescue.':
+    mode==='demo'?'The guided demo attempts three saves, then pauses for your recovery decision.':
+    'Pick your island and backup style. Start a mission or build freely in Sandbox.'
+
   get<HTMLSelectElement>('journey-island').value=scenario
   get<HTMLSelectElement>('journey-capacity').value=String(storage.copy.capacity)
-  journey.querySelector<HTMLInputElement>('input[value="comparison"]')!.checked=true
+  journey.querySelector<HTMLInputElement>('input[name="journey-strategy"][value="'+(mode==='demo'?'comparison':storage.strategy)+'"]')!.checked=true
   journey.querySelector<HTMLInputElement>('input[name="journey-map"][value="'+map+'"]')!.checked=true
+  previewJourney()
   paintMapPreviews()
   journey.showModal()
 }
@@ -1003,13 +1149,13 @@ game.events.on('map-previews-ready',()=>{
   if (xray) updateXray()
 })
 get('journey-continue').addEventListener('click',()=>journey.close())
-get('journey-settings').addEventListener('click',()=>{journey.close();openSettings()})
+
 function startJourney(mode:Experience, guided=false) {
   const next=get<HTMLSelectElement>('journey-island').value as Scenario
   const capacity=Number(get<HTMLSelectElement>('journey-capacity').value)
   const strategy=guided?'comparison':journey.querySelector<HTMLInputElement>('input[name="journey-strategy"]:checked')!.value as Strategy
   const environment=journey.querySelector<HTMLInputElement>('input[name="journey-map"]:checked')!.value as MapId
-  if (!titleScreen.open) journey.close()
+
   requestReset(next,capacity,strategy,mode,guided?()=>{
     demo.active=true
     demo.index=0
@@ -1172,6 +1318,7 @@ async function restoreMemory(kind: VaultKind, id: string) {
   try {
     const restored=decodeWorld(await storage[kind].restore(id))
     toggleXray(false)
+    chooseTool('select')
     world=restored
     changedWorld()
     workingHashes=point.hashes
@@ -1184,8 +1331,7 @@ async function restoreMemory(kind: VaultKind, id: string) {
     recovery={id,vault:kind,digest:point.digest,lostPlots}
     queueSessionWrite()
     get('effects').replaceChildren()
-    island.showRecovery()
-    sendRecovery(kind)
+    island.showRecovery(kind)
     playCue('recover')
     notify('Memory '+id+' restored from '+vaultNames[kind]+' · SHA-256 verified.')
     guardian.cue('restore-'+kind+'-'+id,'Memory '+id+' was verified and restored.'
@@ -1348,7 +1494,9 @@ get('free-build').addEventListener('click',()=>{
 function requestReset(next: Scenario, capacity: number, strategy=storage.strategy, mode=experience, after?:()=>void, environment=map) {
   if (menu.open) menu.close()
   if (report.open) report.close()
-  confirmAction('Start '+scenarioNames[next]+'?', 'Resetting replaces the working island and clears all memories in both vaults.',
+  const playMode=after?'Classroom Demo':mode==='adventure'?'Adventure':'Sandbox'
+  const choices=mapNames[environment]+' · '+strategyNames[strategy]+' · '+scenarioNames[next]+' · '+(Number.isFinite(capacity)?capacity+' blocks':'Unlimited')
+  confirmAction('Start '+playMode+'?', choices+'. Starting over replaces this island and clears both vaults.',
     'Start island', ()=>{
       if (journey.open) journey.close()
       if (titleScreen.open) enterIsland()
@@ -1404,41 +1552,25 @@ function resetScenario(next: Scenario, capacity: number, strategy:Strategy, mode
   get('save').focus()
 }
 
-function sendRecovery(kind:VaultKind) {
-  if(reduced()) return
-  const p=landmarks[kind]
-  const origin=island.worldScreenPosition(p.x,p.y-14)
-  for(const [index,id] of [18,27,38,51].entries()) {
-    const target=island.tileScreenPosition(id)
-    const crystal=document.createElement('i')
-    crystal.className='crystal '+kind
-    crystal.style.left=origin.x+'px'
-    crystal.style.top=origin.y+'px'
-    get('effects').append(crystal)
-    void crystal.animate([{opacity:0,transform:'rotate(45deg)'},
-      {opacity:1,offset:.22},{opacity:0,transform:`translate(${target.x-origin.x}px,${target.y-origin.y}px) rotate(45deg)`}],
-      {duration:620,delay:index*70,fill:'backwards'}).finished.then(()=>crystal.remove())
-  }
-}
-
 function scatterFreed(kind: VaultKind, count: number, origin: {x:number;y:number}) {
   if (reduced()) return
-  const batches=Math.min(9,count)
+  const batches=count
   for (let i=0;i<batches;i++) {
     const crystal=document.createElement('i')
     crystal.className='crystal '+kind
-    crystal.style.left=(origin.x-16+i*4)+'px'
+    crystal.style.left=(origin.x-14+(i%8)*4)+'px'
     crystal.style.top=origin.y+'px'
-    const amount=Math.floor(count/batches)+Number(i<count%batches)
-    crystal.dataset.count=amount>1?'×'+amount:''
+    crystal.classList.add('memory-bit')
+
     get('effects').append(crystal)
     const fade=crystal.animate([{transform:'rotate(45deg)',opacity:1},
-      {transform:'translateY(20px) rotate(75deg) scale(.2)',opacity:0}],{duration:400,delay:i*24,fill:'backwards'})
+      {transform:'translateY(20px) rotate(75deg) scale(.2)',opacity:0}],{duration:400,delay:i*13,fill:'backwards'})
     void fade.finished.then(()=>crystal.remove())
   }
 }
 
 const audio=new IslandAudio()
+game.events.on('footstep',(item:Item)=>audio.play(item===Item.Bridge||item===Item.Dock?'plank':'step'))
 const soundChoice=get<HTMLInputElement>('sound-choice')
 soundChoice.addEventListener('change',()=>{
   queueSessionWrite()
@@ -1717,6 +1849,12 @@ function playStory() {
       }
     },
     phase(value,message) {
+      if(value==='captions'||value==='hold'){
+        const scene=storyPanel.dataset.scene
+        if(scene?.startsWith('05-')||scene?.startsWith('07-')){
+          island.stageVillage(director.session.changedCells,scene.startsWith('07-'),1)
+        }
+      }
       storyPanel.dataset.phase=value
       get('story-status').textContent=message??(value==='complete'?'The village remembers.':'')
       if(value==='captions') storyCaption.hidden=false
@@ -1725,7 +1863,6 @@ function playStory() {
         if(latest&&['04-first-memory','06-two-vaults','08-no-room'].includes(storyPanel.dataset.scene??'')) {
           sendCrystals(latest,undefined,director.session.storage)
         }
-        if(storyPanel.dataset.scene==='11-restore') sendRecovery('smart')
       }
       const finished=value==='complete'||value==='error'
       get('story-finale').hidden=value!=='complete'
@@ -1798,4 +1935,3 @@ get('story-subtitles').addEventListener('input',configureStorySound)
 storyPanel.querySelectorAll('[data-story-volume]').forEach(input=>input.addEventListener('input',configureStorySound))
 if (location.hash!=='#play') titleScreen.showModal()
 void resumeSession()
-

@@ -1,0 +1,36 @@
+import {test,expect} from '@playwright/test'
+for(const width of [1280,390]){
+  test('village and receipt effects at '+width,async({page})=>{
+    test.setTimeout(55000)
+    const height=width===1280?720:844
+    await page.setViewportSize({width,height})
+    await page.goto('/#play')
+    const canvas=page.locator('canvas')
+    await expect(canvas).toHaveAttribute('data-keeper','165,124',{timeout:15000})
+    const shot=async(name:string)=>page.screenshot({path:'screenshots/living-village/'+name+'-'+width+'.png'})
+    const zoom=width===1280?3:width/422
+    await canvas.click({position:{x:width/2-116*zoom,y:height/2+20*zoom}})
+    await expect(page.locator('#toast')).toContainText('Pip')
+    await shot('garden')
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    const click=async(id:string)=>page.locator('#'+id).click()
+    await click('save')
+    await click('guide')
+    await click('save')
+    await expect(page.locator('.flow-tag.smart')).toHaveText('4 new · 60 reused')
+    await page.waitForTimeout(320)
+    await shot('flow')
+    await click('guide')
+    await click('save')
+    await expect(page.locator('.flow-tag.blocked')).toBeVisible()
+    await expect(page.locator('.memory-bit.copy')).toHaveCount(0)
+    await click('storm')
+    await page.waitForTimeout(440)
+    await shot('storm')
+    await click('find-recovery')
+    await page.locator('#restore-options .smart button').click()
+    await expect(page.locator('#toast')).toContainText('SHA-256 verified')
+    await page.waitForTimeout(680)
+    await shot('restore')
+  })
+}

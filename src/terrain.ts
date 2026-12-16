@@ -1,3 +1,4 @@
+import {summit} from './summit'
 import { flowers, pathStone, rock } from './art'
 import { box, canvas, contains, oval, poly, random, stroke, type Point } from './pixel'
 import { Item, SIDE, type Tile } from './world'
@@ -20,6 +21,11 @@ export function center(id: number): Point {
 
 export function propPose(tile: Tile,map:MapId='classic') {
   const [x,y]=center(tile.id)
+  if(map==='classic'&&tile.item===Item.Bridge) return {x:x-7,y:y+26,scale:1.18}
+  if(map==='classic'&&tile.item===Item.Tree){
+    if(tile.id===16||tile.id===24) return {x:x+10,y:y+4,scale:.6}
+    if(tile.id===23) return {x:x+11,y:y+3,scale:.56}
+  }
   if (map==='blossom') {
     if (tile.item===Item.Tree&&tile.id===4) return {x:x-12,y:y-7,scale:.81}
     if (tile.item===Item.Tree&&tile.id===23) return {x:x+13,y:y+9,scale:.77}
@@ -47,12 +53,12 @@ const west: Point[] = [
   [255,50],[253,62],[241,72],[248,83],[260,89],[256,101],[245,107],[253,117],[257,132],
   [251,144],[241,150],[248,160],[260,167],[255,183],[246,190],[236,194],[230,205],
   [211,212],[184,210],[171,214],[151,208],[134,208],[117,201],[98,201],[86,194],
-  [67,192],[61,183],[46,181],[36,173],[36,163],[25,158],[16,153],
+  [78,183],[73,164],[56,157],[42,166],[24,162],[15,145],
 ]
 const east: Point[] = [
   [282,52],[286,44],[301,40],[314,42],[326,40],[345,45],[354,52],[371,55],[380,67],
   [379,76],[388,83],[390,96],[404,106],[413,124],[409,138],[415,148],[409,163],
-  [395,170],[394,181],[380,187],[373,199],[352,205],[332,199],[316,194],[305,183],
+  [391,162],[379,168],[376,184],[358,199],[338,194],[330,176],[316,174],[305,183],
   [302,174],[291,169],[284,154],[288,141],[278,134],[279,121],[286,111],[276,101],
   [277,88],[285,77],[281,66],
 ]
@@ -73,7 +79,8 @@ const cliff = ['#715252','#b38155','#9a6d52','#c89668','#85716a','#544950','#c29
 const shift = (points: readonly Point[], x: number, y: number): Point[] =>
   points.map(([a,b]) => [a+x,b+y])
 
-function coast(ctx: CanvasRenderingContext2D, points: readonly Point[], seed: number, height: number, raised = false) {
+const snowfield=['#d6eff7','#f4fbff','#d1e9fc','#cce3f5','#e9ffff']
+function coast(ctx: CanvasRenderingContext2D, points: readonly Point[], seed: number, height: number, raised = false, snow=false) {
   const rand = random(seed)
   if (raised) poly(ctx,'#354f355e',shift(points,1,height+3))
   else {
@@ -115,9 +122,9 @@ function coast(ctx: CanvasRenderingContext2D, points: readonly Point[], seed: nu
     }
   }
 
-  poly(ctx, '#577e3a', points)
+  poly(ctx, snow?'#95bad6':'#577e3a', points)
   const inner = points.map(([x,y]) => [x, y-(y>135?2:0)] as Point)
-  poly(ctx, raised?'#94ad49':'#8bae48', inner)
+  poly(ctx, snow?'#e1f4fa':raised?'#94ad49':'#8bae48', inner)
   const shoreline = [
     [[24,159],[47,169],[55,178],[85,186],[102,186],[123,197],[162,199],[174,208],
       [150,211],[123,212],[88,208],[55,198],[34,182]],
@@ -128,14 +135,14 @@ function coast(ctx: CanvasRenderingContext2D, points: readonly Point[], seed: nu
     const x = Math.floor(rand()*WORLD_W), y = Math.floor(rand()*WORLD_H)
     if (!contains(inner,x+.5,y+.5)) continue
     const beach = !raised && height > 8 && shoreline.some(line => contains(line,x,y))
-    const palette = beach ? sand : meadow
+    const palette = snow ? snowfield : beach ? sand : meadow
     const band = Math.sin(x*.062+y*.037)*.65 + Math.cos(y*.14-x*.033)*.35
     const index = Math.floor((rand()*.8 + (band+1)*.1) * palette.length)
     box(ctx,palette[Math.min(palette.length-1,index)],x,y,1,1)
     if (rand() > .80 && contains(inner,x+1.5,y+.5)) box(ctx,palette[index],x+1,y,1,1)
     if (rand() > .98) box(ctx,beach?'#fff0bf':'#c4cb69',x,y,1,1)
   }
-  if (!raised && height > 8) for (const line of shoreline) {
+  if (!snow && !raised && height > 8) for (const line of shoreline) {
     const minX = Math.floor(Math.min(...line.map(([x])=>x)))
     const maxX = Math.ceil(Math.max(...line.map(([x])=>x)))
     const minY = Math.floor(Math.min(...line.map(([,y])=>y)))
@@ -151,8 +158,8 @@ function coast(ctx: CanvasRenderingContext2D, points: readonly Point[], seed: nu
     const x=Math.floor(rand()*WORLD_W), y=Math.floor(rand()*WORLD_H)
     if (!contains(inner,x,y) || !contains(inner,x+2,y+2)) continue
     if (!raised && height > 8 && shoreline.some(line => contains(line,x,y))) continue
-    box(ctx,'#668b38',x,y,1,2)
-    box(ctx,'#b3c764',x+1,y-1,1,2)
+    box(ctx,snow?'#a6c6de':'#668b38',x,y,1,2)
+    box(ctx,snow?'#ffffff':'#b3c764',x+1,y-1,1,2)
     if (i%4===0) box(ctx,'#d2d178',x+2,y,1,1)
   }
   for (let i=0; i<points.length; i++) {
@@ -162,8 +169,8 @@ function coast(ctx: CanvasRenderingContext2D, points: readonly Point[], seed: nu
       const u = j / (x-xx)
       const a = Math.round(x-j), b = Math.round(y+(yy-y)*u)
       if (!shoreline.some(line => contains(line,a,b))) {
-        box(ctx,'#6f943d',a,b-1,2,1+Math.floor(rand()*3))
-        box(ctx,'#bdd264',a,b-2,1,2)
+        box(ctx,snow?'#9bd1e7':'#6f943d',a,b-1,2,1+Math.floor(rand()*3))
+        box(ctx,snow?'#f7ffff':'#bdd264',a,b-2,1,2)
       }
       if (rand() > .35) box(ctx,raised?'#52683d':rand()>.4?'#a3e0cd':'#4abab3',a-1,b+height+2,2+Math.floor(rand()*3),1)
     }
@@ -277,9 +284,9 @@ export function terrain(map:MapId='classic') {
   if (map==='blossom') return harborTerrain(ctx)
   poly(ctx,'#48b7ac25',shift(west,-4,15))
   poly(ctx,'#5ac9b13a',shift(east,6,15))
-  shoals.forEach((points,i) => coast(ctx,points,40+i,5))
-  coast(ctx,east,674,13)
-  coast(ctx,west,537,13)
+  shoals.forEach((points,i) => coast(ctx,points,40+i,5,false,true))
+  coast(ctx,east,674,13,false,true)
+  coast(ctx,west,537,13,false,true)
   trail(ctx,[[149,109],[154,119],[178,127],[195,135],[216,133],[238,126],[254,122]],21)
   trail(ctx,[[290,122],[311,124],[335,132],[357,139],[368,157],[361,174],[358,190]],47)
   trail(ctx,[[177,128],[161,145],[153,158],[165,178],[178,187]],14)
@@ -287,38 +294,12 @@ export function terrain(map:MapId='classic') {
   trail(ctx,[[192,131],[197,122],[204,119],[216,123],[227,130]],52)
   trail(ctx,[[296,117],[303,105],[305,94],[317,100],[333,104],[348,100]],58)
   creek(ctx)
-  const pads: Point[] = [[265,97],[273,101],[266,144],[273,161],[263,175],[278,182]]
-  pads.forEach(([x,y],i) => {
-    oval(ctx,'#185f56',x,y+1,4,2)
-    oval(ctx,'#6ba152',x,y,3,2)
-    box(ctx,'#b3c76b',x-2,y-1,3,1)
-    if (i%2===0) {
-      box(ctx,'#cb748c',x-1,y-3,3,2)
-      box(ctx,'#ffd2cc',x,y-4,1,2)
-    }
-  })
-  const rand=random(612)
-  const accents: Point[] = [[49,131],[63,157],[78,120],[94,174],[121,117],[194,112],[202,151],
-    [220,173],[231,147],[125,191],[172,196],[149,175],[201,71],[213,55],[238,58],[245,112],
-    [310,154],[326,171],[342,186],[388,135],[397,151],[356,112],[374,83],[307,96],[323,61]]
-  accents.forEach(([x,y],i) => {
-    flowers(ctx,76+i,x,y,4+Math.floor(rand()*5),i%3)
-    if (i%3===0) rock(ctx,x-6,y+1,4+Math.floor(rand()*3))
-  })
-  const gardens: Point[]=[[36,123],[56,114],[70,168],[88,156],[107,184],[130,146],[145,180],
-    [171,153],[187,173],[206,157],[233,173],[238,194],[255,176],[292,158],[318,180],
-    [338,183],[365,176],[388,148],[402,127],[296,94],[304,111],[335,113],[373,107],
-    [181,94],[205,82],[242,44],[140,58],[91,78]]
-  gardens.forEach(([x,y],i)=>{
-    oval(ctx,'#789737',x,y,6,2)
-    flowers(ctx,914+i*31,x,y,4+i%4,i%3)
-    if(i%5===0) rock(ctx,x+5,y+2,5)
-  })
-  for (const [x,y] of [[116,120],[200,159],[224,107],[341,163],[395,115],[188,193],[301,147]]) {
-    oval(ctx,'#6b8d40',x,y,5,2)
-    box(ctx,'#775139',x-3,y-4,6,5)
-    oval(ctx,'#c29152',x,y-4,4,2)
-    box(ctx,'#ecd08c',x-2,y-5,2,1)
+  trail(ctx,[[28,143],[57,136],[89,126],[127,132],[159,125]],87)
+  trail(ctx,[[150,157],[124,172],[95,174]],99)
+  summit(ctx)
+  for(const [x,y] of [[41,134],[174,172],[218,148],[310,150],[390,131],[116,120],[84,105]]){
+    rock(ctx,x,y,6)
+    oval(ctx,'#fffdf5',x,y-4,4,2)
   }
   campfire(ctx,367,142)
   return ctx.canvas
@@ -335,11 +316,11 @@ function campfire(ctx: CanvasRenderingContext2D, x: number, y: number) {
   box(ctx,'#ffe497',x,y-4,2,4)
 }
 
-export function ocean() {
+export function ocean(winter=false) {
   const ctx = canvas(284,200)
-  box(ctx,'#096174',0,0,284,200)
+  box(ctx,winter?'#234979':'#096174',0,0,284,200)
   const rand=random(924)
-  const colors=['#157b89','#0d6a7d','#147386','#0e6e80','#228d98','#178091']
+  const colors=winter?['#295680','#2c578c','#27668c','#344e80','#276194','#2a5278']:['#157b89','#0d6a7d','#147386','#0e6e80','#228d98','#178091']
   for (let i=0;i<1700;i++) {
     const x=Math.floor(rand()*284), y=Math.floor(rand()*200)
     box(ctx,colors[Math.floor(rand()*colors.length)],x,y,2+Math.floor(rand()*13),1+Math.floor(rand()*3))

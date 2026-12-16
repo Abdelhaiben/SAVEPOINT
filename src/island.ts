@@ -1,11 +1,14 @@
+import {firs,winterSprite} from './summit'
 import Phaser from 'phaser'
 import { keeperSheet } from './keeper-art'
+import { VillageLife } from './village-life'
+import { changedPlots } from './memory-light'
 import { sprite } from './art'
 import { canvas, oval, random } from './pixel'
 import { CELL_H, CELL_W, cellAt, cellOrigin, center, cloud, GRID_LEFT, GRID_TOP, ocean, propPose, terrain, WORLD_H, WORLD_W } from './terrain'
 import { editTile, Ground, Item, peacefulIsland, SIDE, TILE_COUNT, type Tile, type Tool } from './world'
-import { IslandWeather, seasonalArt } from './weather'
-import { keeperStart,walkStep } from './keeper'
+import { arrival, IslandWeather, seasonalArt } from './weather'
+import { facing,keeperStart,safeFooting,walkStep } from './keeper'
 import { storyPath, type StoryPoint } from './story-path'
 import { landmarks,vaultArt,shrineArt,visualFill,vaultBanner } from './landmarks'
 import type { CellState } from './xray-model'
@@ -30,14 +33,26 @@ export class Island extends Phaser.Scene {
   private autumnLeaves=false
   private map: MapId=defaultMap
   private weather!: IslandWeather
+  private village?:VillageLife
+  private previousTiles:readonly Tile[]=[]
+  private reveals:{old?:Phaser.GameObjects.Image;next?:Phaser.GameObjects.Image;at:number}[]=[]
+  private gestureAt=-Infinity
   private savedScars: readonly number[] = []
   private keeper!: Phaser.GameObjects.Sprite
+  private footShadow!: Phaser.GameObjects.Image
+  private strideDistance=0
+  private idleTime=0
   private keeperPosition={...keeperStart}
+  private stick={x:0,y:0}
+  private follow=false
+  private stepDistance=0
   private direction=0
   private storyRoute: StoryPoint[]=[]
   private storyCamera?: {focus:StoryPoint|'actor'; span:number; height:number; face:number}
   storyFrame={top:60,bottom:170}
   private storyCut=false
+  private celebration?:{ids:readonly number[];progress:number;festival:boolean}
+  private priorProps=new Map<number,Phaser.GameObjects.Image>()
   private storyMark?: {point:StoryPoint;color:number}
   private effectsTime=0
   private storyStorm=false
@@ -47,6 +62,7 @@ export class Island extends Phaser.Scene {
   private usage=[0,0,160]
   private sky?: Phaser.GameObjects.Graphics
   private clock=0
+  private minute=-1
   private speed=1
   private day=0
   private paused=false
@@ -64,11 +80,14 @@ export class Island extends Phaser.Scene {
   private overlay: Overlay | null = null
   private tool: Tool = 'select'
   private pointerTile = -1
-  private place: (id: number) => void
+  private place: (id: number,x: number,y: number) => void
+  private stroke?: {pointer:number; painted:Set<number>; touch:boolean}
+  private aim!: Phaser.GameObjects.Text
+  private settled=-1
   private motion = !matchMedia('(prefers-reduced-motion: reduce)').matches
   private sparks: { x: number; y: number; phase: number }[] = []
 
-  constructor(place: (id: number) => void) {
+  constructor(place: (id: number,x: number,y: number) => void) {
     super('Island')
     this.place = place
   }
@@ -87,6 +106,7 @@ export class Island extends Phaser.Scene {
   }
 
   create() {
+    this.textures.addCanvas('winter-ocean',ocean(true))
     this.textures.addCanvas('ocean', ocean())
     this.textures.addCanvas('island-classic', terrain('classic'))
     this.textures.addCanvas('island-blossom', terrain('blossom'))
@@ -94,7 +114,7 @@ export class Island extends Phaser.Scene {
     oval(shadow,'#113e4a20',17,9,17,5)
     oval(shadow,'#113e4a1c',16,7,14,5)
     this.textures.addCanvas('cloud-shadow',shadow.canvas)
-    this.sea = this.add.tileSprite(0,0,800,650,'ocean').setScrollFactor(0).setDepth(-20)
+    this.sea = this.add.tileSprite(0,0,800,650,this.map==='classic'?'winter-ocean':'ocean').setScrollFactor(0).setDepth(-20)
     this.terrainLayer = this.add.image(0,0,'island-'+this.map).setOrigin(0).setDepth(-10)
     this.textures.addCanvas('season-autumn',seasonalArt(false))
     this.textures.addCanvas('season-spring',seasonalArt(true))
@@ -112,6 +132,10 @@ export class Island extends Phaser.Scene {
     this.ghost = this.add.image(0,0,this.texture(Item.Tree,0)).setDepth(279).setVisible(false)
     this.cells = this.add.graphics().setDepth(280)
     this.hover = this.add.graphics().setDepth(281)
+    this.aim=this.add.text(0,0,'',{
+      fontFamily:'system-ui',fontSize:'24px',fontStyle:'bold',color:'#fff6da',
+      backgroundColor:'#193c41',padding:{left:12,right:12,top:6,bottom:6}
+    }).setOrigin(.5,1).setDepth(283).setVisible(false)
     this.labels = Array.from({ length: TILE_COUNT }, (_, id) => {
       const [left,top]=cellOrigin(id)
       return this.add.text(left+3,top+2,String(id+1).padStart(2,'0'),{
@@ -150,10 +174,13 @@ export class Island extends Phaser.Scene {
     this.vaultGfx=[landmarks.copy,landmarks.smart].map(p=>this.add.graphics().setDepth(p.y+.1))
     this.paintVaults()
     const actor=this.textures.addCanvas('keeper',keeperSheet())!
-    for(let frame=0;frame<16;frame++) actor.add(String(frame),0,frame%4*16,Math.floor(frame/4)*24,16,24)
+    for(let frame=0;frame<20;frame++) actor.add(String(frame),0,frame%4*16,Math.floor(frame/4)*24,16,24)
+    const footprint=canvas(17,7)
+    oval(footprint,'#27322762',8,3,7,2)
+    this.textures.addCanvas('keeper-shadow',footprint.canvas)
+    this.village=new VillageLife(this)
+    this.footShadow=this.add.image(keeperStart.x,keeperStart.y,'keeper-shadow')
     this.keeper=this.add.sprite(keeperStart.x,keeperStart.y,'keeper',0).setOrigin(.5,22/24).setDepth(keeperStart.y)
-    for(let row=0;row<4;row++) this.anims.create({key:'keeper-walk-'+row,
-      frames:[1,2,3,2].map(frame=>({key:'keeper',frame:row*4+frame})),frameRate:8,repeat:-1})
     this.sky=this.add.graphics().setDepth(244)
     this.laidOut = true
     this.layout()
@@ -161,20 +188,42 @@ export class Island extends Phaser.Scene {
     this.paintOverlay()
     this.game.events.emit('map-previews-ready')
     this.scale.on('resize', this.layout, this)
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.point(pointer))
-    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => this.point(pointer))
-    this.input.on('gameout', () => this.setPointerTile(-1))
-    this.input.on('pointerupoutside', () => this.setPointerTile(-1))
-    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+    const clearPointer = () => {
+      this.stroke=undefined
+      this.setPointerTile(-1)
+    }
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (this.storyCamera||this.stroke||(!pointer.wasTouch&&pointer.button!==0)) return
+      this.stroke={pointer:pointer.id,painted:new Set(),touch:pointer.wasTouch}
+      this.settled=-1
+      if(!this.overlay&&this.tool!=='select') this.game.events.emit('brush-start')
       this.point(pointer)
-      if (this.pointerTile >= 0) this.place(this.pointerTile)
-      if (pointer.wasTouch) this.setPointerTile(-1)
+      this.paintHover()
     })
-    const clearPointer = () => this.setPointerTile(-1)
-    this.game.canvas.addEventListener('pointerleave', clearPointer)
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if(this.storyCamera||(this.stroke&&this.stroke.pointer!==pointer.id)) return
+      const previous=this.pointerTile
+      this.point(pointer)
+      if(!this.stroke||this.stroke.touch||this.overlay||!pointer.isDown||
+        !['path','flowers','fence'].includes(this.tool)) return
+      if(previous>=0&&this.pointerTile>=0&&previous!==this.pointerTile) this.brush(previous,this.pointerTile)
+    })
+    const leaveCanvas=()=>{if(!this.stroke?.touch) clearPointer()}
+    this.input.on('gameout',leaveCanvas)
+    this.input.on('pointerupoutside',clearPointer)
+    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      if(this.stroke?.pointer!==pointer.id) return
+      const {x,y}=this.point(pointer)
+      if(this.pointerTile>=0&&!this.stroke.painted.has(this.pointerTile)) this.commit(this.pointerTile,x,y)
+      this.stroke=undefined
+      if(pointer.wasTouch) clearPointer()
+    })
+    window.addEventListener('blur',clearPointer)
+    this.game.canvas.addEventListener('pointerleave', leaveCanvas)
     this.game.canvas.addEventListener('pointercancel', clearPointer)
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      this.game.canvas.removeEventListener('pointerleave', clearPointer)
+      window.removeEventListener('blur',clearPointer)
+      this.game.canvas.removeEventListener('pointerleave', leaveCanvas)
       this.game.canvas.removeEventListener('pointercancel', clearPointer)
     })
   }
@@ -182,10 +231,42 @@ export class Island extends Phaser.Scene {
   private point(pointer: Phaser.Input.Pointer) {
     const {x,y}=this.cameras.main.getWorldPoint(pointer.x,pointer.y)
     this.setPointerTile(cellAt(x,y))
+    return {x,y}
+  }
+
+  private brush(from:number,to:number) {
+    // Interpolate across skipped cells on fast strokes. A turn back over the
+    // same plot must not rotate its variant a second time.
+    const dx=to%SIDE-from%SIDE
+    const dy=Math.floor(to/SIDE)-Math.floor(from/SIDE)
+    const steps=Math.max(Math.abs(dx),Math.abs(dy))
+    for(let i=0;i<=steps;i++) {
+      const id=from+Math.round(dx*i/steps)+SIDE*Math.round(dy*i/steps)
+      if(this.stroke?.painted.has(id)||this.tiles[id].ground===Ground.Water) continue
+      const [x,y]=center(id)
+      this.commit(id,x,y)
+    }
+  }
+
+  private commit(id:number,x:number,y:number) {
+    this.stroke?.painted.add(id)
+    const before=this.tiles[id]
+    this.place(id,x,y)
+    if(before===this.tiles[id]||this.overlay) return
+    // Show the committed art until the pointer leaves or a new stroke starts.
+    this.settled=id
+    this.paintHover()
+    const prop=this.props.get(id)
+    if(prop&&this.motion){
+      const scale=prop.scaleX
+      prop.setScale(scale*.84,scale*.73)
+      this.tweens.add({targets:prop,scaleX:scale,scaleY:scale,duration:235,ease:'Back.Out'})
+    }
   }
 
   private setPointerTile(id: number) {
     if (id === this.pointerTile) return
+    this.settled=-1
     this.pointerTile=id
     this.paintHover()
   }
@@ -215,6 +296,13 @@ export class Island extends Phaser.Scene {
   }
 
   setWorld(tiles: readonly Tile[]) {
+    this.celebration=undefined
+    if(!this.storyCamera) {
+      this.storyRoute=[]
+      this.keeperPosition=safeFooting(tiles,this.keeperPosition,this.map)
+    }
+    this.finishReveals()
+    this.previousTiles=this.tiles
     this.tiles=tiles
     if (this.laidOut) this.drawTiles()
   }
@@ -223,6 +311,7 @@ export class Island extends Phaser.Scene {
     if (map===this.map) return
     this.map=map
     if (!this.laidOut) return
+    this.sea.setTexture(map==='classic'?'winter-ocean':'ocean')
     this.terrainLayer.setTexture('island-'+map)
     this.shrine.setTexture(map==='blossom'?'harbor-save-shrine':'shrine-landmark')
     this.scatterProps()
@@ -237,7 +326,7 @@ export class Island extends Phaser.Scene {
     const ctx=canvas(WORLD_W,WORLD_H)
     ctx.imageSmoothingEnabled=false
     const art=(key:string)=>this.textures.get(key).getSourceImage() as HTMLImageElement|HTMLCanvasElement
-    if (!transparent) ctx.drawImage(art('ocean'),0,0,WORLD_W,WORLD_H)
+    if (!transparent) ctx.drawImage(art(map==='classic'?'winter-ocean':'ocean'),0,0,WORLD_W,WORLD_H)
     ctx.drawImage(art('island-'+map),0,0)
     const objects: {key:string;x:number;y:number;scale:number;anchor:number}[]=[]
     for (const tile of tiles) {
@@ -249,9 +338,10 @@ export class Island extends Phaser.Scene {
       if (tile.item===Item.Empty) continue
       const pose=propPose(tile,map)
       const name=map==='blossom'?blossomSprite(tile.item,tile.variant):undefined
-      objects.push({key:name?'harbor-'+name:this.originalTexture(tile.item,tile.variant),
+      objects.push({key:name?'harbor-'+name:this.originalTexture(tile.item,tile.variant,map),
         x:pose.x,y:pose.y,scale:pose.scale,anchor:name?1:.9})
     }
+    if(map==='classic') for(const [x,y,scale] of firs) objects.push({key:this.originalTexture(Item.Pine,0,map),x,y,scale,anchor:.9})
     if (map==='blossom') for (const [name,x,y,scale=1] of blossom.scenery) {
       objects.push({key:'harbor-'+name,x,y,scale,anchor:1})
     }
@@ -276,15 +366,38 @@ export class Island extends Phaser.Scene {
   }
 
   setInspection(active:boolean) {
+    this.stroke=undefined
+    this.setPointerTile(-1)
     this.mobileXray=active
-    this.held.clear()
+    this.clearKeys()
     if (this.laidOut) this.layout()
   }
   setKey(key:string,down:boolean) {
     if (down) this.held.add(key)
     else this.held.delete(key)
   }
-  clearKeys() { this.held.clear() }
+  steer(x:number,y:number) { this.stick={x,y} }
+  greet(x:number,y:number){return this.village?.greet(x,y,this.effectsTime)}
+  interact(){
+    const {x,y}=this.keeperPosition
+    const closest=Object.values(landmarks).find(p=>Math.hypot(x-p.x,y-p.y)<28)
+    if(closest) this.place(cellAt(closest.x,closest.y),closest.x,closest.y-5)
+    else this.place(cellAt(x,y),x,y)
+  }
+  gesture(){this.gestureAt=this.effectsTime}
+  clearKeys() {
+    this.held.clear()
+    this.steer(0,0)
+    if(!this.storyCamera) this.storyRoute=[]
+  }
+  walkTo(x:number,y:number) {
+    this.storyRoute=storyPath(this.tiles,this.keeperPosition,{x:Math.round(x),y:Math.round(y)},this.map,true)
+    return this.storyWalking
+  }
+  followKeeper(value:boolean) {
+    this.follow=value
+    if(!value&&this.laidOut) this.layout()
+  }
   pauseScene(paused:boolean) { this.paused=paused;this.clearKeys() }
   setSpeed(speed:number) { this.speed=speed }
   nextDay() { this.clock=(Math.floor(this.clock/48000)+1)*48000 }
@@ -297,7 +410,9 @@ export class Island extends Phaser.Scene {
     this.paintVaults()
   }
   resetKeeper() {
+    this.village?.reset()
     this.keeperPosition={...keeperStart}
+    this.strideDistance=this.idleTime=0
     this.clock=0
     this.day=0
     this.direction=0
@@ -321,6 +436,7 @@ export class Island extends Phaser.Scene {
   get storyInspecting() { return Boolean(this.overlay) }
   get storyWalking() { return this.storyRoute.length>0 }
   clearStoryDirection() {
+    this.celebration=undefined
     this.storyCamera=undefined
     this.storyMark=undefined
     this.storyRoute=[]
@@ -347,28 +463,58 @@ export class Island extends Phaser.Scene {
   }
 
   setTool(tool: Tool) {
+    this.stroke=undefined
+    this.settled=-1
     this.tool=tool
     if (this.laidOut) this.paintHover()
   }
 
-  setMotion(enabled: boolean) { this.motion=enabled }
-  showStorm(damaged: readonly number[]) { this.weather?.storm(this.effectsTime,damaged) }
+  setMotion(enabled: boolean) {
+    this.motion=enabled
+    if(!enabled) this.finishReveals()
+  }
+  showStorm(damaged: readonly number[]) {
+    this.village?.shelter(this.effectsTime)
+    this.weather?.storm(this.effectsTime,damaged)
+  }
   restoreScars(scars: readonly number[]) {
     this.savedScars=scars
     this.weather?.storm(-Infinity,scars)
   }
   repairPlot(id: number) { this.weather?.repair(id) }
-  showRecovery() { this.weather?.recover(this.effectsTime) }
+  showRecovery(kind:'copy'|'smart'='smart') {
+    this.village?.reset()
+    const ids=changedPlots(this.previousTiles,this.tiles)
+    this.weather?.recover(this.effectsTime,ids,kind)
+    if(!this.motion||!this.laidOut) return
+    this.reveals=ids.map((id,index)=>{
+      const tile=this.previousTiles[id]
+      const old=tile.item===Item.Empty?undefined:this.poseProp(this.add.image(0,0,this.texture(tile.item,tile.variant)),tile)
+      if(old) old.setDepth(old.y)
+      const next=this.props.get(id)?.setVisible(false)
+      return {old,next,at:this.effectsTime+arrival(index,ids.length)}
+    })
+  }
+  private finishReveals(now=Infinity){
+    while(this.reveals.length&&this.reveals[0].at<=now){
+      const reveal=this.reveals.shift()!
+      reveal.old?.destroy()
+      reveal.next?.setVisible(true)
+    }
+  }
   resetWeather() { this.weather?.reset() }
 
   static decorationKey(item: Item, variant: number) { return 'prop-' + item + '-' + variant }
 
-  private originalTexture(item: Item, variant: number) {
-    const key=Island.decorationKey(item,variant)
-    if (!this.textures.exists(key)) this.textures.addCanvas(key,sprite(item,variant))
+  private originalTexture(item:Item,variant:number,map=this.map){
+    const key=map+'-'+Island.decorationKey(item,variant)
+    if(!this.textures.exists(key)){
+      const art=sprite(item,variant)
+      if(map==='classic') winterSprite(art.getContext('2d')!,item,variant)
+      this.textures.addCanvas(key,art)
+    }
     return key
   }
-
   private texture(item: Item, variant: number) {
     const name=this.map==='blossom'?blossomSprite(item,variant):undefined
     return name?'harbor-'+name:this.originalTexture(item,variant)
@@ -385,29 +531,20 @@ export class Island extends Phaser.Scene {
       }
       return
     }
-    // Stage dressing sits between the editable plots and outside the payload.
-    const props: [number,number,Item,number,number][] = [
-      [58,104,Item.Pine,0,.68],[89,76,Item.Tree,0,.75],[107,59,Item.Pine,0,.71],
-      [153,52,Item.Pine,0,.61],[181,77,Item.Tree,0,.94],[207,61,Item.Pine,0,.62],
-      [250,58,Item.Pine,0,.55],[286,67,Item.Pine,0,.62],[316,70,Item.Tree,0,.77],
-      [390,96,Item.Pine,0,.76],[397,121,Item.Tree,2,.59],[328,123,Item.Beacon,0,.72],
-      [61,154,Item.Fence,0,.72],[106,164,Item.Fence,0,1],[128,164,Item.Fence,0,.66],
-      [176,188,Item.Rock,0,.85],[239,181,Item.Flowers,2,.72],[350,176,Item.Flowers,0,.72],
-      [71,111,Item.Flowers,1,.63],[216,148,Item.Flowers,0,.68],[303,143,Item.Flowers,1,.72],
-      [350,105,Item.Flowers,1,.61],[387,151,Item.Flowers,0,.58],[206,202,Item.Rock,0,.63],
-    ]
-    props.forEach(([x,y,item,variant,scale]) => this.dressing.add(this.add.image(x,y,this.texture(item,variant))
-      .setOrigin(.5,.9).setScale(scale).setDepth(y-1)))
-    const small: [number,number,number][]=[
-      [59,138,29],[81,139,29],[124,113,130],[173,112,130],[354,165,83],
-      [394,142,130],[324,157,29],
-    ]
-    small.forEach(([x,y,frame]) => this.dressing.add(this.add.image(x,y,'tiny-town',frame).setOrigin(.5,.88).setScale(.75).setDepth(y)))
+    for(const [x,y,scale] of firs){
+      const pine=this.add.image(x,y,this.texture(Item.Pine,0)).setOrigin(.5,.9).setScale(scale).setDepth(y-1)
+      this.dressing.add(pine)
+    }
   }
-
   private drawTiles() {
+    this.priorProps.forEach(image=>image.destroy())
+    this.priorProps.clear()
+    this.finishReveals()
     this.fadedProp=undefined
-    for (const image of this.props.values()) image.destroy()
+    for (const image of this.props.values()) {
+      this.tweens.killTweensOf(image)
+      image.destroy()
+    }
     this.props.clear()
     this.seasonal.clear(true,true)
     this.autumnLeaves=this.tiles.filter(tile=>tile.ground===Ground.Autumn).length>20
@@ -420,7 +557,8 @@ export class Island extends Phaser.Scene {
       }
       if (tile.item === Item.Empty) continue
       const image=this.add.image(0,0,this.texture(tile.item,tile.variant))
-      this.poseProp(image,tile).setDepth(image.y)
+      this.poseProp(image,tile)
+      image.setDepth(tile.item===Item.Bridge||tile.item===Item.Dock?-2:image.y)
       this.props.set(tile.id,image)
     }
     this.paintHover()
@@ -431,6 +569,54 @@ export class Island extends Phaser.Scene {
     const key=this.texture(tile.item,tile.variant)
     const managed=key.startsWith('harbor-')
     return image.setTexture(key).setPosition(x,y).setOrigin(.5,managed?1:.9).setScale(scale)
+  }
+
+  // Narration controls only the reveal. The story session already owns the edit.
+  stageVillage(ids:readonly number[],festival:boolean,progress:number){
+    this.celebration={ids,festival,progress}
+    for(const [i,id] of ids.entries()){
+      const image=this.props.get(id)
+      if(!image) continue
+      const local=this.motion?Math.max(0,Math.min(1,(progress-.14-i*.105)/.095)):1
+      const old=this.previousTiles[id]
+      if(local===0&&old&&old.item!==Item.Empty&&!this.priorProps.has(id)){
+        const prior=this.poseProp(this.add.image(0,0,this.texture(old.item,old.variant)),old)
+        this.priorProps.set(id,prior.setDepth(prior.y))
+      }
+      this.priorProps.get(id)?.setVisible(local===0)
+      const scale=propPose(this.tiles[id],this.map).scale
+      image.setVisible(local>0).setScale(scale*(local+.21*Math.sin(Math.PI*local)))
+    }
+  }
+
+  private paintCelebration(){
+    if(!this.celebration||!this.storyCamera) return
+    const {ids,festival,progress}=this.celebration
+    const g=this.shimmer
+    const colors=festival?[0xff5963,0xffca42,0x47dcd6,0xfca8eb]:[0xffeee3,0xff99ab,0xffdf66]
+    ids.forEach((id,i)=>{
+      const t=this.motion?progress-.14-i*.105:.25
+      if(t<0) return
+      const [x,y]=center(id)
+      const pulse=Math.min(1,t*6)
+      if(progress<1){
+        g.lineStyle(2,0x423139,.65).strokeEllipse(x,y+2,32,13)
+        g.lineStyle(1,0xffe988,.98).strokeEllipse(x,y+1,32,13)
+      }
+      if(festival){
+        for(const dx of [-15,15]) g.fillStyle(0x65352c).fillRect(x+dx,y-21,2,22)
+        for(let n=0;n<6;n++){
+          const a=x-14+5*n,b=y-20+Math.round(Math.sin(n*.63)*3)
+          g.fillStyle(colors[n%4]).fillTriangle(a,b,a+5,b,a+2,b+6)
+          g.fillStyle(0xffedac).fillRect(a,b,5,1)
+        }
+      }
+      if(this.motion&&progress<1) for(let n=0;n<14;n++){
+        const phase=(n/14+t*4)%1
+        const dx=Math.cos(n*7)*(6+phase*15)
+        g.fillStyle(colors[n%colors.length],1-phase).fillRect(Math.round(x+dx),Math.round(y-phase*28*pulse),2,2)
+      }
+    })
   }
 
   private paintOverlay() {
@@ -484,6 +670,7 @@ export class Island extends Phaser.Scene {
 
   private paintHover() {
     this.hover.clear()
+    this.aim.setVisible(false)
     this.ghost.setVisible(false)
     this.fadedProp?.setAlpha(1)
     this.fadedProp=undefined
@@ -497,26 +684,44 @@ export class Island extends Phaser.Scene {
       }
       return
     }
-    if (this.tool === 'select') {
-      this.outline(this.hover,left,top,0xffedba,1,.88)
+    if(this.tool==='select'||tile.id===this.settled||this.stroke?.painted.has(tile.id)){
       return
     }
 
     const next=editTile(tile,this.tool)
-    const valid=next !== tile
-    const color=valid ? 0xdaf9b0 : 0xffa199
-    this.hover.fillStyle(valid ? 0xb3e889 : 0xec675f,.19).fillRect(left,top,CELL_W,CELL_H)
+    const erase=this.tool==='erase'
+    const valid=next!==tile&&!(erase&&tile.item===Item.Empty)
+    const color=valid ? erase?0xffdf8c:0xdaf9b0 : 0xffa199
+    const shade=valid ? erase?0x794224:0x225443 : 0x592f32
+    this.hover.fillStyle(valid ? erase?0xffb751:0xb3e889 : 0xec675f,.14).fillRect(left,top,CELL_W,CELL_H)
+    this.outline(this.hover,left,top,shade,2,.7)
     this.outline(this.hover,left,top,color,1,1)
+    for(const edgeX of [left,left+CELL_W-6]){
+      for(const edgeY of [top,top+CELL_H-5]){
+        this.hover.fillStyle(color,1)
+          .fillRect(edgeX,edgeY===top?edgeY:edgeY+3,6,2)
+          .fillRect(edgeX===left?edgeX:edgeX+4,edgeY,2,5)
+      }
+    }
 
     if (valid) {
       this.fadedProp=this.props.get(tile.id)
-      this.fadedProp?.setAlpha(.38)
-      if (next.item !== Item.Empty) this.poseProp(this.ghost,next).clearTint().setAlpha(.61).setVisible(true)
+      this.fadedProp?.setAlpha(erase?.45:.2)
+      if (next.item !== Item.Empty) this.poseProp(this.ghost,next).clearTint().setAlpha(.78).setVisible(true)
+    }
+    if(this.stroke?.touch){
+      const camera=this.cameras.main
+      const label=tile.ground===Ground.Water?'Water':!valid?'Already clear':
+        erase?'Remove '+Item[tile.item]:Item[next.item]
+      this.aim.setText(label+' · '+(tile.id+1)).setScale(.56/camera.zoom)
+      const margin=this.aim.displayWidth/2+4
+      const x=Phaser.Math.Clamp(left+CELL_W/2,camera.worldView.left+margin,camera.worldView.right-margin)
+      this.aim.setPosition(x,top-46/camera.zoom).setVisible(true)
     }
 
     const markX=left+CELL_W-7
     const markY=top+CELL_H-6
-    this.hover.fillStyle(valid ? 0x304b37 : 0x592f32,.95).fillRect(markX-1,markY-1,6,5)
+    this.hover.fillStyle(shade,.98).fillRect(markX-2,markY-2,8,7)
     this.hover.lineStyle(1,color,1)
     if (valid) {
       this.hover.beginPath().moveTo(markX,markY+1).lineTo(markX+1,markY+2)
@@ -541,8 +746,15 @@ export class Island extends Phaser.Scene {
   update(time: number,delta:number) {
     if (!this.laidOut) return
     const active=!this.paused&&!this.overlay
-    if (active&&this.motion) this.clock+=Math.min(delta,50)*(this.storyCamera?1:this.speed)
-    const cycle=this.clock%48000/48000
+    if(active) this.clock+=Math.min(delta,100)*(this.storyCamera?1:this.speed)
+    // A new island day starts at 08:00. Reduced motion suppresses particles,
+    // but time and the selected clock speed still work.
+    const cycle=((this.clock+16000)%48000)/48000
+    const minute=Math.floor(cycle*144)*10
+    if(minute!==this.minute){
+      this.minute=minute
+      this.game.events.emit('island-time',minute)
+    }
     const newDay=Math.floor(this.clock/48000)
     const canvas=this.game.canvas
     if (newDay!==this.day||!canvas.dataset.visualDay) {
@@ -550,19 +762,23 @@ export class Island extends Phaser.Scene {
       canvas.dataset.visualDay=String(newDay+1)
       this.game.events.emit('visual-day',newDay)
     }
-    const night=this.storyCamera?0:Math.max(0,-Math.cos(cycle*Math.PI*2))*.39
+    const night=this.storyCamera?0:Math.max(0,Math.cos(cycle*Math.PI*2))*.49
+    const sunset=this.storyCamera?0:Math.max(0,1-Math.abs(cycle-.74)*12)*.23
     this.sky?.clear()
     const camera=this.cameras.main
-    if(night&&!this.overlay) {
+    if((night||sunset)&&!this.overlay) {
       const w=camera.width/camera.zoom,h=camera.height/camera.zoom
       this.sky?.fillStyle(0x202049,night).fillRect(camera.midPoint.x-w/2,camera.midPoint.y-h/2,w,h)
+      if(sunset) this.sky?.fillStyle(0xff933d,sunset).fillRect(camera.midPoint.x-w/2,camera.midPoint.y-h/2,w,h)
     }
     const any=(...keys:string[])=>keys.some(key=>this.held.has(key))
-    const dx=Number(any('d','arrowright'))-Number(any('a','arrowleft'))
-    const dy=Number(any('s','arrowdown'))-Number(any('w','arrowup'))
+    const dx=this.stick.x+Number(any('d','arrowright'))-Number(any('a','arrowleft'))
+    const dy=this.stick.y+Number(any('s','arrowdown'))-Number(any('w','arrowup'))
     const previous=this.keeperPosition
-    if (active&&this.storyCamera&&this.storyRoute.length) {
-      let budget=Math.min(delta,50)*.048
+    if(!this.storyCamera&&(dx||dy)) this.storyRoute=[]
+    if (active&&this.storyRoute.length) {
+      const speed=this.storyCamera ? 48 : 68
+      let budget=Math.min(delta,50)*speed/1000
       while (budget>0&&this.storyRoute.length) {
         const next=this.storyRoute[0]
         const from=this.keeperPosition
@@ -574,17 +790,45 @@ export class Island extends Phaser.Scene {
         } else this.keeperPosition={x:from.x+x*budget/distance,y:from.y+y*budget/distance}
         budget-=distance
       }
-    } else if(active&&!this.storyCamera) this.keeperPosition=walkStep(this.tiles,previous,dx,dy,delta,this.map)
+    } else if(active&&!this.storyCamera) this.keeperPosition=walkStep(this.tiles,previous,dx,dy,delta,this.map,any('shift'))
     const {x,y}=this.keeperPosition
-    if(active&&!this.storyCamera&&(dx||dy)) this.direction=dx<0?1:dx>0?2:dy<0?3:0
     const walking=x!==previous.x||y!==previous.y
-    if(this.storyCamera&&!walking) this.direction=this.storyCamera.face
-    if(walking&&this.motion) this.keeper.play('keeper-walk-'+this.direction,true)
-    else this.keeper.stop().setFrame(this.direction*4)
-    const breath=active&&!walking&&this.motion&&Math.floor(this.clock/520)%5===3?1:0
-    this.keeper.setPosition(Math.round(x),Math.round(y)-breath).setDepth(this.storyStorm?263:this.storyCamera?219:y+.05)
+    if(active&&!this.storyCamera) {
+      this.direction=walking?facing(x-previous.x,y-previous.y,this.direction):facing(dx,dy,this.direction)
+    }
+    if(this.storyCamera&&!walking&&!this.storyWalking) this.direction=this.storyCamera.face
+    if(!this.paused){
+      let frame=this.direction*4
+      if(walking){
+        this.idleTime=0
+        this.strideDistance=(this.strideDistance+Math.hypot(x-previous.x,y-previous.y))%24
+        if(this.motion) frame+=[1,2,3,2][Math.floor(this.strideDistance/6)]
+      } else if(this.motion&&!this.overlay){
+        this.idleTime+=delta
+        if(this.idleTime%3700>3560) frame=16+this.direction
+        else if(this.idleTime%2400>1760) frame+=2
+      }
+      this.keeper.setFrame(frame)
+    }
+    if(walking&&!this.storyCamera) {
+      this.stepDistance+=Math.hypot(x-previous.x,y-previous.y)
+      if(this.stepDistance>=12){
+        this.stepDistance%=12
+        this.game.events.emit('footstep',this.tiles[cellAt(x,y)]?.item)
+      }
+    }
+    if(this.follow&&active&&!this.storyCamera&&this.tool==='select'){
+      const zoom=Math.min(camera.width/130,camera.height/112,6)
+      const blend=this.motion?1-Math.exp(-delta/140):1
+      camera.setZoom(camera.zoom+(zoom-camera.zoom)*blend).centerOn(
+        camera.midPoint.x+(x-camera.midPoint.x)*blend,
+        camera.midPoint.y+(y-9-camera.midPoint.y)*blend)
+    }
+    this.footShadow.setPosition(x,y).setDepth(y)
+    this.keeper.setPosition(x,y).setDepth(this.storyStorm?263:this.storyCamera?219:y+.05)
     canvas.dataset.keeper=String(Math.round(x))+','+String(Math.round(y))
     if (!this.paused) this.effectsTime+=delta
+    this.finishReveals(this.overlay||this.tool!=='select'?Infinity:this.effectsTime)
     this.weather.paint(this.effectsTime,this.cameras.main,this.motion,Boolean(this.overlay),this.storyStorm)
     if (this.storyCamera) {
       const {focus,span,height}=this.storyCamera
@@ -602,6 +846,21 @@ export class Island extends Phaser.Scene {
       if(this.sea.width!==seaWidth||this.sea.height!==seaHeight) this.sea.setSize(seaWidth,seaHeight)
     }
     this.shimmer.clear()
+    this.paintCelebration()
+    this.village?.paint(this.shimmer,this.tiles,this.map,this.motion?this.clock/1000:0,this.effectsTime,
+      this.keeperPosition,night,Boolean((this.storyCamera&&!this.celebration)||this.overlay||this.tool!=='select'),this.motion)
+    const gesture=(this.effectsTime-this.gestureAt)/480
+    if(this.motion&&gesture<1&&!this.overlay&&!this.storyCamera){
+      const lift=Math.sin(gesture*Math.PI)
+      this.keeper.setY(y-Math.round(lift*3))
+      this.shimmer.fillStyle(0x49efff,lift*.35).fillCircle(x,y-27,6)
+        .fillStyle(0xafffff,lift).fillRect(x-1,y-30,2,6).fillRect(x-3,y-28,6,2)
+    }
+    const goal=this.storyRoute.at(-1)
+    if(goal&&!this.storyCamera) {
+      this.shimmer.lineStyle(1,0x193e39,.85).strokeEllipse(goal.x,goal.y,10,5)
+      this.shimmer.lineStyle(1,0xffefac,1).strokeEllipse(goal.x,goal.y-1,10,5)
+    }
     if (this.storyMark) {
       const {point,color}=this.storyMark
       for(let i=0;i<12;i++) {
@@ -616,6 +875,15 @@ export class Island extends Phaser.Scene {
     this.sea.tilePositionX=Math.floor(this.clock/430)
     this.sea.tilePositionY=Math.floor(this.clock/780)
     const second=this.clock/1000
+    if(this.map==='classic'){
+      for(let i=0;i<88;i++){
+        const drift=second*(8+(i%7))
+        const px=Math.floor((i*73+drift*.42+8*Math.sin(i+second)+424)%424)
+        const py=Math.floor((i*47+drift)%234)
+        this.shimmer.fillStyle(0xffffff,.55+i%4*.1).fillRect(px,py,i%6?1:2,1)
+      }
+      this.shimmer.fillStyle(0xffce63,.28+.13*Math.sin(second*3)).fillCircle(28,99,9)
+    }
     this.sparks.forEach(({x,y,phase})=>{
       const light=Math.sin(second*1.05+phase)
       if (light>.38) this.shimmer.fillStyle(0xfde3a0,light*.72).fillRect(

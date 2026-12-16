@@ -1,0 +1,112 @@
+#walk-controls,#edit-controls{
+ position:absolute;bottom:22px;right:20px;display:flex;gap:6px;align-items:center
+}
+:is(#walk-controls,#edit-controls) button{
+ min-height:44px;padding:7px 13px;font:700 17px var(--pixel)
+}
+#app:is(.cinematic,.xray) :is(#edit-controls,#walk-controls),
+#app:has(#demo-tray:not([hidden])) :is(#edit-controls,#walk-controls),
+#app.building #walk-controls,#app:not(.building) #edit-controls{display:none}
+#follow[aria-pressed=true],#done-edit{background:#345e45}
+#undo-edit:disabled{opacity:.67}
+#move-pad{display:none}
+@media(min-width:1121px){
+ #app.building #observatory .observatory-meter small,
+ #app.building #strategy-label{display:none}
+}
+@media(pointer:coarse),(max-width:780px){
+ #move-pad{
+   display:grid;place-items:center;width:92px;aspect-ratio:1;border-radius:50%;touch-action:none;
+   pointer-events:auto;background:#113747b8;border:3px solid #ffe4a9;box-shadow:0 3px #4d3427,inset 0 0 0 4px #91643f;
+   user-select:none;-webkit-touch-callout:none
+ }
+ #move-pad i{width:40%;aspect-ratio:1;border-radius:50%;background:#f5d897;border:3px solid #633e28;
+   box-shadow:inset 0 4px #fff4be,inset 0 -4px #c38a47,0 2px #15364b}
+ #move-pad:active i{background:#94ebdb}
+}
+@media(min-width:591px) and (max-width:920px){
+ #walk-controls,#edit-controls{bottom:115px;right:8px;flex-direction:column}
+}
+@media(max-width:590px){
+ #edit-controls{left:10px;right:10px;bottom:auto;top:calc(50% - 50vw);justify-content:space-between}
+ #edit-controls{justify-content:center}
+ :is(#walk-controls,#edit-controls) button{font-size:14px;padding:4px 8px}
+ #move-pad{width:clamp(66px,11vh,98px)}
+
+}
+@media(max-width:590px) and (max-height:760px){
+ #edit-controls{
+   top:115px;bottom:auto;left:auto;right:6px;justify-content:end
+ }
+ #app #objective{max-width:calc(100% - 96px)}
+ #edit-controls{flex-direction:column;width:76px}
+ #move-pad{width:62px}
+ #walk-controls button{width:76px;white-space:normal}
+ #app:has(#demo-tray[hidden]) #observatory .observatory-meter small,
+ #app:has(#demo-tray[hidden]) #strategy-label{display:none}
+}
+@media(max-width:590px) and (min-height:761px) and (min-width:420px){
+ #edit-controls{top:192px}
+}
+#effects .memory-bit {
+ position:absolute;width:clamp(3px,.4vw,6px);height:clamp(3px,.4vw,6px);
+ border:1px solid #fff6bd;background:#ffac26;box-shadow:0 0 5px #ffac26;
+}
+#effects .memory-bit.smart{background:#19e6fe;border-color:#dcffff;box-shadow:0 0 5px #00deff}
+#effects .memory-bit.linked{background:#163546;border:1px solid #76fff9;box-shadow:none}
+#effects .flow-tag{transform:translateX(-50%);border-radius:5px;z-index:1;text-shadow:1px 1px #271c2c}
+#effects .flow-tag.copy{background:#66391e;color:#ffedb4;border-color:#ffbe50}
+@media(max-width:590px){
+ #effects .flow-tag{font-size:11px;padding:2px 4px}
+ #effects .flow-tag.smart{transform:translate(-78%,-10px)}
+}
+#island-time{align-self:center;color:#ffecac;font:700 17px/1 monospace;margin-inline:4px 7px}
+#island-time.after-dark{color:#acf3ff}
+#quest{display:block;font:700 15px/1.1 var(--pixel);color:#7b421e;margin-bottom:3px}
+#quest.won{color:#21633e}
+@media(pointer:coarse),(max-width:780px){
+ #walk-controls{bottom:var(--pad-bottom,240px);right:12px;flex-direction:row-reverse;gap:12px}
+ #follow{align-self:end}
+}
+@media(max-width:590px){
+ #walk-controls{left:10px;justify-content:space-between;pointer-events:none}
+ #walk-controls button{pointer-events:auto}
+ #island-time{font-size:14px;margin-inline:1px 3px}
+ #clock{gap:2px}
+ #clock button{padding-inline:4px}
+ #quest{font-size:13px}
+ #app:not(.xray):not(.cinematic):has(#demo-tray[hidden]) .toast{top:58px;bottom:auto;pointer-events:none}
+ #app:not(.xray):has(#demo-tray[hidden]):has(.toast:not([hidden])) .clock{visibility:hidden}
+}
+#journey-dialog{max-height:94dvh;padding:8px 16px;scroll-padding-bottom:136px}
+#journey-dialog h2{font-size:clamp(24px,4vh,34px)}
+#journey-dialog .journey-note{text-align:center;max-width:54ch;margin:5px auto 10px;color:#65422a}
+#journey-dialog label:has(input:checked){background:#fff1c6;outline:3px solid #177465}
+#journey-dialog input[type=radio]{appearance:none;width:22px;height:22px;margin:0;border-radius:50%;background:#fff4d9;border:2px solid #775236;cursor:pointer}
+#journey-dialog input:checked{background:#146554;border-color:#fff1c0;box-shadow:0 0 0 2px #146554}
+#journey-dialog input:checked:after{content:'';display:block;width:6px;height:11px;border:solid white;border-width:0 3px 3px 0;transform:translate(5px,1px) rotate(45deg)}
+#journey-dialog input:focus-visible{outline:3px solid #6738a4;outline-offset:2px}
+#journey-dialog .map-picker img{height:clamp(72px,15vh,124px);object-fit:cover;border-radius:4px}
+#journey-dialog .strategy-grid img{width:34px;height:36px}
+#journey-dialog .strategy-grid b{font-size:16px}
+#journey-extra{margin-top:8px;text-align:center;background:#eaca96;border:1px solid #bf935c;border-radius:6px;padding:3px}
+#journey-extra summary{padding:8px 0;cursor:pointer;font-size:13px;font-weight:bold}
+#journey-extra .journey-options{margin:0 0 4px}
+.start-strip{position:sticky;bottom:-8px;background:#f5dcaa;z-index:3;padding:8px 0 2px;margin-top:8px;border-top:2px solid #c79a66}
+#journey-dialog #journey-current{display:block;color:#165848;font:700 16px var(--pixel)}
+#journey-dialog .dialog-actions{margin:4px auto;gap:6px;flex-wrap:nowrap;padding:0}
+#journey-dialog .dialog-actions button{flex:1;min-height:46px;max-width:265px}
+#journey-dialog #begin-sandbox{--skin:var(--violet)}
+.other-options{display:flex;gap:10px;justify-content:space-evenly}
+.other-options button{font:700 16px var(--pixel);border:none;background:none;text-shadow:none;min-height:40px;color:#623e25;text-decoration:underline;text-underline-offset:4px}
+.from-title #run-demo{color:white;background:#316349;border:2px solid #533622;border-radius:6px;text-decoration:none;padding:6px 14px}
+@media(max-width:590px){
+ #journey-dialog{padding:6px 9px}
+ #journey-dialog .dialog-actions button{font-size:15px;border-inline-width:9px;padding:0}
+ #journey-dialog .map-picker img{height:clamp(58px,10vh,90px);object-fit:contain}
+ #journey-dialog .strategy-grid small{font-size:11px}
+ #journey-dialog .strategy-grid label{min-height:48px}
+ #journey-dialog .strategy-grid,#journey-dialog .map-picker{gap:7px}
+ #journey-dialog legend{font-size:16px}
+ #journey-dialog #journey-current{font-size:14px}
+}

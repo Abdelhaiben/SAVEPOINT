@@ -2,6 +2,7 @@ import type { Island } from './island'
 import { landmarks } from './landmarks'
 import { storageStates } from './xray-model'
 import { storyMap, type StorySession } from './story-session'
+import { center } from './terrain'
 
 const garden={x:165,y:147}
 const square={x:193,y:123}
@@ -45,15 +46,13 @@ export function storyBeat(island:Island,index:number,t:number,session:StorySessi
       break
     case 3: case 5: if(t>.19) gates()
       break
-    case 4: case 6:
-      if(t<.32) close()
-      else if(t<.82) {
-        wide()
-        if(!island.storyInspecting) island.setOverlay({
-          states:session.world.map(tile=>session.changedCells.includes(tile.id)?'new':'pending'),
-          selected:null,changedOnly:true})
-      } else { if(island.storyInspecting) island.setOverlay(null); close() }
+    case 4: case 6: {
+      const [x,y]=center(session.changedCells[0])
+      island.stageVillage(session.changedCells,index===6,t)
+      if(t<.27) island.frameStory({x,y:y-5},134,85,3)
+      else island.frameStory({x:226,y:134},322,174,3)
       break
+    }
     case 7: if(t>.66) island.frameStory({x:347,y:73},88,72)
       else if(t>.15) island.frameStory({x:305,y:70},88,72)
       break
@@ -73,6 +72,8 @@ export function storyBeat(island:Island,index:number,t:number,session:StorySessi
 export function showStoryScene(island:Island,index:number,session:StorySession,evidence:HTMLElement) {
   const shot=shots[index]
   island.setWorld(session.world)
+  if(index===4||index===6) island.stageVillage(session.changedCells,index===6,0)
+  if(index===7||(index===12&&session.verifiedDigest)) island.stageVillage(session.changedCells,true,1)
   island.setVaultUsage(session.storage.copy.used,session.storage.smart.used,session.storage.copy.capacity)
   island.setStoryStorm(index===8||index===9)
   island.setOverlay(null)

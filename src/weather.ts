@@ -1,3 +1,4 @@
+import {landmarks} from './landmarks'
 import type Phaser from 'phaser'
 import { box, canvas, oval, random } from './pixel'
 import { CELL_H, CELL_W, cellOrigin, center } from './terrain'
@@ -25,12 +26,18 @@ const drops = Array.from({length:140},(_,i) => {
   return { x:rand(), y:rand(), speed: .68+rand()*.62, length:3+Math.floor(rand()*5) }
 })
 
+export function arrival(index:number,count:number){
+  return 680+index*Math.min(72,840/count)
+}
+
 export class IslandWeather {
   private readonly wash: Phaser.GameObjects.Graphics
   private readonly marks: Phaser.GameObjects.Graphics
   private scars: readonly number[] = []
   private stormAt = -Infinity
   private recoveryAt = -Infinity
+  private repaired:readonly number[]=[]
+  private source:'copy'|'smart'='smart'
 
   constructor(scene: Phaser.Scene) {
     this.wash=scene.add.graphics().setDepth(261)
@@ -45,7 +52,9 @@ export class IslandWeather {
 
   repair(id: number) { this.scars=this.scars.filter(plot => plot!==id) }
 
-  recover(now: number) {
+  recover(now: number,plots:readonly number[],kind:'copy'|'smart') {
+    this.repaired=plots
+    this.source=kind
     this.scars=[]
     this.stormAt=-Infinity
     this.recoveryAt=now
@@ -95,19 +104,33 @@ export class IslandWeather {
     }
 
     const recovery=now-this.recoveryAt
-    if (motion && recovery<960) {
-      for (let id=0;id<64;id++) {
-        const [left,top]=cellOrigin(id)
-        const age=recovery-Math.floor(id/8)*64-id%8*13
-        if (age<0 || age>445) continue
-        const life=1-age/445
-        this.marks.fillStyle(0x91d8c5,life*.32).fillRect(left,top,CELL_W,CELL_H)
-        this.marks.lineStyle(1,0xf5edbc,life*.87).strokeRect(left+.5,top+.5,CELL_W-1,CELL_H-1)
-        this.marks.fillStyle(0xffecc1,life).fillRect(left+4,top+4,2,2)
-      }
+    if(motion&&recovery<2050){
+      const from=landmarks[this.source]
+      const color=this.source==='smart'?0x65fbff:0xffbd45
+      this.repaired.forEach((id,index)=>{
+        const age=recovery-arrival(index,this.repaired.length)+680
+        if(age<0||age>1180) return
+        const [x,y]=center(id)
+        const t=Math.min(1,age/680)
+        if(t<1){
+          for(let i=0;i<6;i++){
+            const u=Math.max(0,t-i*.024)
+            const px=Math.round(from.x+(x-from.x)*u)
+            const py=Math.round(from.y-14+(y-from.y+14)*u-36*Math.sin(Math.PI*u))
+            this.marks.fillStyle(color,.75-i*.11).fillCircle(px,py,i?1:3)
+            if(!i) this.marks.fillStyle(0xffffff).fillRect(px-1,py-1,2,2)
+          }
+        }else{
+          const life=1-(age-680)/500
+          const [left,top]=cellOrigin(id)
+          this.marks.fillStyle(color,life*.3).fillRect(left,top,CELL_W,CELL_H)
+          this.marks.lineStyle(1,0xfffad1,life).strokeEllipse(x,y,42-32*life,18-12*life)
+          for(let i=0;i<5;i++) this.marks.fillStyle(0xfff7bd,life)
+            .fillRect(x-14+i*7,Math.round(y-(1-life)*(14+i%3*6)),2,2)
+        }
+      })
     }
   }
-
   private trace(points: readonly (readonly [number,number])[], width: number, color: number, alpha: number) {
     this.wash.lineStyle(width,color,alpha).beginPath().moveTo(points[0][0],points[0][1])
     for (const [x,y] of points.slice(1)) this.wash.lineTo(x,y)
