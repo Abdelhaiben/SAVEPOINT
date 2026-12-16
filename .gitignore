@@ -2,3 +2,8 @@ node_modules/
 dist/
 test-results/
 playwright-report/
+release/
+*.log
+__pycache__/
+.DS_Store
+Thumbs.db

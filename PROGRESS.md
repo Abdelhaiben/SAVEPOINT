@@ -191,3 +191,9 @@ Keeper movement is keyboard-only. Touch editing and inspection remain available.
 - Garden and festival scenes reveal the actual edited plots in narration order, with a close view followed by a wide shot, glowing outlines, villagers and festival flags. Flags return at the verified finale. Decorations are presentation only. Reduced motion and captions show the completed changes.
 - Captures include [setup](screenshots/expedition/setup.png), [Classic](screenshots/world-redesign/classic-1280.png), [garden](screenshots/expedition/scene-5.png) and [festival](screenshots/expedition/scene-7.png).
 - npm test passed 41/41 and npm run build passed with the existing Vite chunk warning. Edge passed 39/39 before final framing, tree placement and demo pause refinements. Final build passed all seven focused setup, map and Story tests including the additional demo pause check, cross-map digest equality and accelerated 13-scene playback with save isolation. Mobile checks used emulated viewports. No deployment.
+
+## v1.0.0 release candidate
+
+- Preserved the development branch and created main from its tip. Moved historical planning documents into docs/history and removed the old ZIP from the tracked tree while preserving it in history. The manual Pages workflow requires explicit dispatch and confirmation.
+- npm run release passed 41 unit tests, a production build with the existing Vite chunk-size warning, and 42 Edge browser tests. The packaged-site smoke checks used the extracted archive at root and two nested paths. The full story completed with accelerated recordings and verified recovery.
+- The private evaluation ZIP contains 92 files with index.html at its root, all 29 runtime audio tracks and local font assets and notices. Public distribution still needs the audio and artwork clearances and listening review. No live hosting was tested.

@@ -37,3 +37,12 @@ SAVEPOINT Deadline Overhaul UI kit v1, using its original slice margins.
 The in-game Keeper is original pixel art assembled in src/keeper-art.ts.
 Dialogue and the invitation reuse the existing menu-keeper.png portrait.
 Confirm redistribution permissions for supplied artwork before publishing.
+
+Alpine terrain, lighthouse, winter sprites, villagers and scene effects are
+original project art rendered locally (summit.ts, village-life.ts, island.ts).
+Phaser 3.90.0 is distributed under MIT. See phaser-license.txt.
+
+Private evaluation build. Narration, music and recorded sound effects come
+from the supplied SAVEPOINT Cinematic Story Handoff. Voice permissions,
+music and effects attribution and redistribution, and supplied artwork
+permissions remain under review. Do not redistribute this build until cleared.
